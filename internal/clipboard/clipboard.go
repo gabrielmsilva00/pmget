@@ -30,6 +30,9 @@ func Copy(text string) error {
 			return pipeCmd(ctx, clip, nil, text)
 		}
 	default:
+		if termuxClip, err := exec.LookPath("termux-clipboard-set"); err == nil {
+			return pipeCmd(ctx, termuxClip, nil, text)
+		}
 		if os.Getenv("WAYLAND_DISPLAY") != "" {
 			if wlCopy, err := exec.LookPath("wl-copy"); err == nil {
 				cmd := exec.CommandContext(ctx, wlCopy, "--", text)

@@ -7,15 +7,26 @@ import (
 	"strings"
 )
 
-// aptBackend implements both apt and nala (shared dpkg/apt-cache queries).
+// aptBackend implements apt, nala, and Termux pkg (shared dpkg/apt-cache queries).
 type aptBackend struct {
-	name   string // "apt" or "nala"
+	name   string // "apt", "nala", or "pkg" (Termux)
 	runner Runner
+	termux bool
 }
 
-func (b *aptBackend) Name() string               { return b.name }
-func (b *aptBackend) SupportsSudo() bool         { return true }
-func (b *aptBackend) SudoHint() string           { return "" }
+func (b *aptBackend) Name() string { return b.name }
+func (b *aptBackend) SupportsSudo() bool {
+	if b.termux || b.name == "pkg" {
+		return false
+	}
+	return true
+}
+func (b *aptBackend) SudoHint() string {
+	if b.termux || b.name == "pkg" {
+		return "Unprivileged (Termux)"
+	}
+	return ""
+}
 func (b *aptBackend) SupportsAutoremove() bool   { return true }
 func (b *aptBackend) SupportsRemoteSearch() bool { return false }
 
@@ -139,9 +150,35 @@ func filterAptInfo(raw string) string {
 func (b *aptBackend) SearchRemote(context.Context, string) ([]Package, error) { return nil, nil }
 
 func (b *aptBackend) BuildAction(action Action, pkgs []string, useSudo bool) ([]CmdSpec, error) {
+	effSudo := useSudo && b.SupportsSudo()
 	isRoot := b.runner.IsRoot()
 	wrap := func(prog string, args ...string) CmdSpec {
-		return WrapSudo(CmdSpec{Program: prog, Args: args}, useSudo, isRoot)
+		return WrapSudo(CmdSpec{Program: prog, Args: args}, effSudo, isRoot)
+	}
+	if b.name == "pkg" {
+		switch action {
+		case ActionInstall:
+			if len(pkgs) == 0 {
+				return nil, nil
+			}
+			return []CmdSpec{wrap("pkg", append([]string{"install", "-y"}, pkgs...)...)}, nil
+		case ActionRemove:
+			if len(pkgs) == 0 {
+				return nil, nil
+			}
+			return []CmdSpec{wrap("pkg", append([]string{"uninstall", "-y"}, pkgs...)...)}, nil
+		case ActionUpgrade:
+			if len(pkgs) == 0 {
+				return nil, nil
+			}
+			return []CmdSpec{wrap("pkg", append([]string{"install", "-y"}, pkgs...)...)}, nil
+		case ActionUpdate:
+			return []CmdSpec{wrap("pkg", "update", "-y")}, nil
+		case ActionAutoremove:
+			return []CmdSpec{wrap("pkg", "autoclean"), wrap("apt", "autoremove", "-y")}, nil
+		default:
+			return nil, fmt.Errorf("unsupported action %q for pkg", action)
+		}
 	}
 	switch action {
 	case ActionInstall, ActionUpgrade:

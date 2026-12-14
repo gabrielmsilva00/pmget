@@ -8,12 +8,15 @@ import (
 
 // AllSupported lists every package manager supported by pmget v2.
 var AllSupported = []string{
-	"nala", "apt", "dnf", "paru", "yay", "pacman", "zypper", "apk",
+	"pkg", "nala", "apt", "dnf", "paru", "yay", "pacman", "zypper", "apk",
 	"flatpak", "snap", "brew", "winget", "choco", "scoop",
 }
 
 // CandidatesForOS returns detection priority order for the given GOOS.
 func CandidatesForOS(goos string) []string {
+	if goos == "android" || (goos == runtime.GOOS && IsTermux()) {
+		return []string{"pkg", "apt", "nala", "brew", "dnf", "paru", "yay", "pacman", "zypper", "apk", "flatpak", "snap", "winget", "scoop", "choco"}
+	}
 	switch goos {
 	case "windows":
 		return []string{"winget", "scoop", "choco", "brew", "nala", "apt", "dnf", "paru", "yay", "pacman", "zypper", "apk", "flatpak", "snap"}
@@ -29,11 +32,14 @@ func NewByName(name string, r Runner, goos string) (Backend, error) {
 	if goos == "" {
 		goos = runtime.GOOS
 	}
+	onTermux := goos == "android" || (goos == runtime.GOOS && IsTermux())
 	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "pkg":
+		return &aptBackend{name: "pkg", runner: r, termux: true}, nil
 	case "nala":
-		return &aptBackend{name: "nala", runner: r}, nil
+		return &aptBackend{name: "nala", runner: r, termux: onTermux}, nil
 	case "apt":
-		return &aptBackend{name: "apt", runner: r}, nil
+		return &aptBackend{name: "apt", runner: r, termux: onTermux}, nil
 	case "dnf":
 		return &dnfBackend{runner: r}, nil
 	case "pacman":

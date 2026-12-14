@@ -125,18 +125,35 @@ func SelfUpgrade(ctx context.Context, currentVersion string, out io.Writer) erro
 		return nil
 	}
 
-	assetName := ExpectedAssetName(latest, runtime.GOOS, runtime.GOARCH)
-	var assetURL, checksumURL string
+	targetOS := runtime.GOOS
+	if targetOS == "linux" && (os.Getenv("TERMUX_VERSION") != "" || strings.Contains(os.Getenv("PREFIX"), "com.termux")) && runtime.GOARCH == "arm64" {
+		targetOS = "android"
+	}
+	candidates := []string{ExpectedAssetName(latest, targetOS, runtime.GOARCH)}
+	if targetOS == "android" {
+		candidates = append(candidates, ExpectedAssetName(latest, "linux", runtime.GOARCH))
+	}
+
+	var assetName, assetURL, checksumURL string
 	for _, a := range rel.Assets {
-		switch a.Name {
-		case assetName:
-			assetURL = a.BrowserDownloadURL
-		case "checksums.txt":
+		if a.Name == "checksums.txt" {
 			checksumURL = a.BrowserDownloadURL
 		}
 	}
+	for _, cand := range candidates {
+		for _, a := range rel.Assets {
+			if a.Name == cand {
+				assetName = a.Name
+				assetURL = a.BrowserDownloadURL
+				break
+			}
+		}
+		if assetURL != "" {
+			break
+		}
+	}
 	if assetURL == "" {
-		return fmt.Errorf("release v%s does not provide asset %s", latest, assetName)
+		return fmt.Errorf("release v%s does not provide asset %s", latest, candidates[0])
 	}
 
 	fmt.Fprintf(out, "Downloading pmget v%s (%s)...\n", latest, assetName)

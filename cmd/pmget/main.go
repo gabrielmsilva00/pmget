@@ -35,6 +35,7 @@ type cliConfig struct {
 	ImportFile  string
 	ListPMs     bool
 	SelfUpgrade bool
+	NoMouse     bool
 	ShowHelp    bool
 	ShowVersion bool
 
@@ -84,6 +85,8 @@ func parseArgs(argv []string, envPM string) (cliConfig, error) {
 			cfg.ListPMs = true
 		case "--self-upgrade":
 			cfg.SelfUpgrade = true
+		case "--no-mouse":
+			cfg.NoMouse = true
 		case "-v", "--version":
 			cfg.ShowVersion = true
 		case "-h", "--help":
@@ -235,6 +238,7 @@ Options:
   --info PKG                  Show detailed package metadata
   --export                    Print installed package IDs (one per line)
   --import FILE               Install packages listed in FILE (one per line)
+  --no-mouse                  Disable terminal mouse reporting (mobile/SSH fallback)
   --self-upgrade              Download and install latest GitHub Release binary
   -v, --version               Show version
   -h, --help                  Show this help
@@ -478,7 +482,11 @@ func main() {
 	tuiOpts := buildTUIOptions(cfg, prefs, cfgPath, backend, allBackends, store, runner)
 	model := tui.NewModel(tuiOpts)
 
-	prog := tea.NewProgram(model, tea.WithAltScreen(), tea.WithMouseAllMotion())
+	progOpts := []tea.ProgramOption{tea.WithAltScreen()}
+	if !cfg.NoMouse {
+		progOpts = append(progOpts, tea.WithMouseAllMotion())
+	}
+	prog := tea.NewProgram(model, progOpts...)
 	finalAny, err := prog.Run()
 	if finalModel, ok := finalAny.(tui.Model); ok {
 		finalModel.StopJobs()

@@ -34,18 +34,43 @@ func (f *fakeRunner) IsRoot() bool { return f.isRoot }
 
 func TestOSLabel(t *testing.T) {
 	cases := []struct {
-		goos, distro, interop, proc, want string
+		goos, distro, interop, proc string
+		termux                      bool
+		want                        string
 	}{
-		{"windows", "", "", "", "Windows"},
-		{"darwin", "", "", "", "macOS"},
-		{"linux", "", "", "Linux 6.12", "Linux"},
-		{"linux", "Ubuntu", "", "", "Linux (WSL)"},
-		{"linux", "", "", "Linux 6.6.87-microsoft-standard-WSL2", "Linux (WSL)"},
+		{"windows", "", "", "", false, "Windows"},
+		{"darwin", "", "", "", false, "macOS"},
+		{"freebsd", "", "", "", false, "FreeBSD"},
+		{"openbsd", "", "", "", false, "OpenBSD"},
+		{"linux", "", "", "Linux 6.12", false, "Linux"},
+		{"linux", "Ubuntu", "", "", false, "Linux (WSL)"},
+		{"linux", "", "", "Linux 6.6.87-microsoft-standard-WSL2", false, "Linux (WSL)"},
+		{"android", "", "", "", true, "Android (Termux)"},
+		{"linux", "", "", "Linux 5.15", true, "Android (Termux)"},
 	}
 	for _, tc := range cases {
-		if got := osLabelFor(tc.goos, tc.distro, tc.interop, tc.proc); got != tc.want {
-			t.Errorf("osLabelFor(%q,%q,%q) = %q, want %q", tc.goos, tc.distro, tc.proc, got, tc.want)
+		if got := osLabelFor(tc.goos, tc.distro, tc.interop, tc.proc, tc.termux); got != tc.want {
+			t.Errorf("osLabelFor(%q,%q,%q,%v) = %q, want %q", tc.goos, tc.distro, tc.proc, tc.termux, got, tc.want)
 		}
+	}
+}
+
+func TestTermuxPkgBackend(t *testing.T) {
+	r := &fakeRunner{available: map[string]bool{"pkg": true, "apt": true}}
+	b, _, err := Resolve("", r, "android")
+	if err != nil || b.Name() != "pkg" {
+		t.Fatalf("android should prefer pkg, got (%v, %v)", b, err)
+	}
+	if b.SupportsSudo() {
+		t.Fatal("Termux pkg must never use sudo")
+	}
+	specs, err := b.BuildAction(ActionInstall, []string{"ripgrep"}, true)
+	if err != nil || len(specs) != 1 || specs[0].Program != "pkg" {
+		t.Fatalf("pkg install specs = %#v, %v", specs, err)
+	}
+	aptTermux, err := NewByName("apt", r, "android")
+	if err != nil || aptTermux.SupportsSudo() {
+		t.Fatalf("apt on android/Termux must disable sudo, got %v, %v", aptTermux, err)
 	}
 }
 

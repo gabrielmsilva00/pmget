@@ -2,9 +2,9 @@
 
 # pmget v2 — Package Manager Getter
 
-`pmget` é uma TUI e CLI nativa, rápida e navegável por mouse para explorar, instalar, remover e atualizar pacotes em **14 gerenciadores de pacotes** no Linux, macOS e Windows:
+`pmget` é uma TUI e CLI nativa, rápida e navegável por mouse para explorar, instalar, remover e atualizar pacotes em **15 gerenciadores de pacotes** no Linux, Android (Termux), macOS, BSD e Windows:
 
-- **Sistema Linux e AUR**: `nala`, `apt`, `dnf`, `pacman`, `paru`, `yay`, `zypper`, `apk`
+- **Sistema Linux, Termux e AUR**: `pkg` (Termux), `nala`, `apt`, `dnf`, `pacman`, `paru`, `yay`, `zypper`, `apk`
 - **Universais**: `flatpak`, `snap`, `brew` (formulae + casks no macOS)
 - **Windows**: `winget`, `choco`, `scoop` (além de `--wsl` para encaminhar ao WSL)
 
@@ -14,24 +14,31 @@ Escrito em Go com Bubble Tea e Lipgloss — binário nativo único com **zero de
 
 ## Instalação Rápida
 
-### Linux / macOS
+### Linux / macOS / Termux (Android) / BSD
 ```bash
 curl -fsSL https://raw.githubusercontent.com/gabrielmsilva00/pmget/main/install.sh | bash
 ```
 
-Opções do instalador:
+Teve algum problema ou está migrando de uma instalação antiga? Use **`--fix`** para diagnosticar e corrigir automaticamente (instala dependências faltantes, remove binários antigos em conflito no PATH, ajusta `$PREFIX/bin`/`$PREFIX/tmp` no Termux e compila nativamente em Go se necessário):
+```bash
+curl -fsSL https://raw.githubusercontent.com/gabrielmsilva00/pmget/main/install.sh | bash -s -- --fix
+```
+
+Outras opções do instalador:
 ```bash
 # Instalar globalmente em /usr/local/bin (usa sudo)
 curl -fsSL https://raw.githubusercontent.com/gabrielmsilva00/pmget/main/install.sh | bash -s -- --usr
 
-# Instalar em /root/.local/bin, diretório customizado ou versão específica
-curl -fsSL https://raw.githubusercontent.com/gabrielmsilva00/pmget/main/install.sh | bash -s -- --root
+# Diretório customizado, versão específica ou compilação nativa a partir do código-fonte
 curl -fsSL https://raw.githubusercontent.com/gabrielmsilva00/pmget/main/install.sh | bash -s -- --dir ~/bin --version 2.0.0
+curl -fsSL https://raw.githubusercontent.com/gabrielmsilva00/pmget/main/install.sh | bash -s -- --from-source
 ```
 
 ### Windows (PowerShell)
 ```powershell
 irm https://raw.githubusercontent.com/gabrielmsilva00/pmget/main/install.ps1 | iex
+# Modo auto-reparo:
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/gabrielmsilva00/pmget/main/install.ps1))) -Fix
 ```
 
 ### Compilar a partir do código-fonte (Go 1.24+)
@@ -49,7 +56,7 @@ pmget --self-upgrade
 
 ## Novidades da v2
 
-- **Binário Nativo em Go**: inicialização instantânea, zero dependência de `fzf`/Bash/Git Bash, binários prontos para Linux, macOS e Windows (`amd64` e `arm64`).
+- **Binário Nativo em Go (16 alvos)**: inicialização instantânea, zero dependência de `fzf`/Bash/Git Bash, binários estáticos prontos para Linux (`amd64`/`arm64`/`arm`/`386`/`riscv64`), Android/Termux (`arm64`), macOS (`amd64`/`arm64`), Windows (`amd64`/`arm64`/`386`), FreeBSD, OpenBSD e NetBSD — com fallback automático para compilação nativa no `install.sh`.
 - **TUI estilo Dracula com Mouse Completo**: hover nas linhas, pills clicáveis no cabeçalho (`All`/`Installed`/`Upgrades`/`Pending`, `Sudo`, `Update`, `Info`, `Apply`), clique no badge ou duplo clique para marcar ações, botão direito para copiar, scroll do mouse na lista, preview, logs e modais, além de itens e botões clicáveis em todos os modais.
 - **Troca Rápida de Package Manager**: detecta todos os gerenciadores suportados na máquina e permite alternar ao vivo na TUI (`m` ou clique em `[▾ pm]`), preservando seleções pendentes por gerenciador.
 - **Preview Dividido Responsivo**: painel lateral de metadados em terminais largos (`>= 112` colunas) ou divisão superior/inferior em telas menores, com carregamento assíncrono com debounce e cache na sessão.

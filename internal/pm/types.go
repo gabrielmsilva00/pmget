@@ -77,17 +77,38 @@ type Runner interface {
 	IsRoot() bool
 }
 
-// OSLabel returns a user-facing operating system label (Linux, Linux (WSL), macOS, Windows).
-func OSLabel() string {
-	return osLabelFor(runtime.GOOS, os.Getenv("WSL_DISTRO_NAME"), os.Getenv("WSL_INTEROP"), readProcVersion())
+// IsTermux reports whether pmget is running inside Termux on Android.
+func IsTermux() bool {
+	return isTermuxEnv(runtime.GOOS, os.Getenv("TERMUX_VERSION"), os.Getenv("PREFIX"))
 }
 
-func osLabelFor(goos, wslDistro, wslInterop, procVersion string) string {
+func isTermuxEnv(goos, termuxVersion, prefix string) bool {
+	if goos == "android" || termuxVersion != "" {
+		return true
+	}
+	return strings.Contains(prefix, "com.termux")
+}
+
+// OSLabel returns a user-facing operating system label.
+func OSLabel() string {
+	return osLabelFor(runtime.GOOS, os.Getenv("WSL_DISTRO_NAME"), os.Getenv("WSL_INTEROP"), readProcVersion(), IsTermux())
+}
+
+func osLabelFor(goos, wslDistro, wslInterop, procVersion string, termux bool) string {
+	if termux {
+		return "Android (Termux)"
+	}
 	switch goos {
 	case "windows":
 		return "Windows"
 	case "darwin":
 		return "macOS"
+	case "freebsd":
+		return "FreeBSD"
+	case "openbsd":
+		return "OpenBSD"
+	case "netbsd":
+		return "NetBSD"
 	case "linux":
 		if wslDistro != "" || wslInterop != "" || strings.Contains(strings.ToLower(procVersion), "microsoft") {
 			return "Linux (WSL)"

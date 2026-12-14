@@ -2,9 +2,9 @@
 
 # pmget v2 — Package Manager Getter
 
-`pmget` is a fast, native, mouse-navigable TUI & CLI for browsing, installing, removing, and upgrading packages across **14 package managers** on Linux, macOS, and Windows:
+`pmget` is a fast, native, mouse-navigable TUI & CLI for browsing, installing, removing, and upgrading packages across **15 package managers** on Linux, Android (Termux), macOS, BSD, and Windows:
 
-- **Linux system & AUR**: `nala`, `apt`, `dnf`, `pacman`, `paru`, `yay`, `zypper`, `apk`
+- **Linux system, Termux & AUR**: `pkg` (Termux), `nala`, `apt`, `dnf`, `pacman`, `paru`, `yay`, `zypper`, `apk`
 - **Universal**: `flatpak`, `snap`, `brew` (formulae + macOS casks)
 - **Windows**: `winget`, `choco`, `scoop` (plus `--wsl` forwarding into WSL)
 
@@ -14,24 +14,31 @@ Built in Go with Bubble Tea & Lipgloss — a single native binary with **zero ex
 
 ## Quick Install
 
-### Linux / macOS
+### Linux / macOS / Termux (Android) / BSD
 ```bash
 curl -fsSL https://raw.githubusercontent.com/gabrielmsilva00/pmget/main/install.sh | bash
 ```
 
-Optional installer flags:
+Having trouble or migrating from an older setup? Use **`--fix`** to diagnose and auto-repair (installs missing prerequisites, removes shadowed binaries, fixes Termux `$PREFIX/bin` / `$PREFIX/tmp` & PATH, and falls back to a native Go build if needed):
+```bash
+curl -fsSL https://raw.githubusercontent.com/gabrielmsilva00/pmget/main/install.sh | bash -s -- --fix
+```
+
+Other installer flags:
 ```bash
 # Install system-wide to /usr/local/bin (uses sudo)
 curl -fsSL https://raw.githubusercontent.com/gabrielmsilva00/pmget/main/install.sh | bash -s -- --usr
 
-# Install to /root/.local/bin or a custom directory / specific version
-curl -fsSL https://raw.githubusercontent.com/gabrielmsilva00/pmget/main/install.sh | bash -s -- --root
+# Custom directory, specific version, or force native source build
 curl -fsSL https://raw.githubusercontent.com/gabrielmsilva00/pmget/main/install.sh | bash -s -- --dir ~/bin --version 2.0.0
+curl -fsSL https://raw.githubusercontent.com/gabrielmsilva00/pmget/main/install.sh | bash -s -- --from-source
 ```
 
 ### Windows (PowerShell)
 ```powershell
 irm https://raw.githubusercontent.com/gabrielmsilva00/pmget/main/install.ps1 | iex
+# Auto-repair mode:
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/gabrielmsilva00/pmget/main/install.ps1))) -Fix
 ```
 
 ### Build from Source (Go 1.24+)
@@ -49,7 +56,7 @@ pmget --self-upgrade
 
 ## Highlights in v2
 
-- **Single Native Go Binary**: Instant startup, zero `fzf`/Bash/Git Bash dependencies, prebuilt binaries for Linux, macOS, and Windows (`amd64` & `arm64`).
+- **Single Native Go Binary (16 Targets)**: Instant startup, zero `fzf`/Bash/Git Bash dependencies, prebuilt static binaries for Linux (`amd64`/`arm64`/`arm`/`386`/`riscv64`), Android/Termux (`arm64`), macOS (`amd64`/`arm64`), Windows (`amd64`/`arm64`/`386`), FreeBSD, OpenBSD, and NetBSD — plus automatic native source fallback in `install.sh`.
 - **Full Mouse & Dracula-Styled TUI**: Hover highlights across rows, clickable header pills (`All`/`Installed`/`Upgrades`/`Pending`, `Sudo`, `Update`, `Info`, `Apply`), badge click & double-click staging, right-click copy, wheel scrolling in lists, previews, logs, and modals, plus clickable modal items & buttons.
 - **Multi-PM Switcher**: Detects every supported package manager installed on your machine and lets you switch live inside the TUI (`m` or click `[▾ pm]`) while preserving pending selections per manager.
 - **Responsive Split Preview**: Side-by-side metadata pane on wide terminals (`>= 112` cols), top/bottom split on narrower screens, async debounced loading with per-session caching.
