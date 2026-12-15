@@ -2,7 +2,7 @@
 
 # pmget v2 — Package Manager Getter
 
-`pmget` is a fast, native, mouse-navigable TUI & CLI for browsing, installing, removing, and upgrading packages across **15 package managers** on Linux, Android (Termux), macOS, BSD, and Windows:
+`pmget` is a fast, native, mouse-navigable TUI & CLI for browsing, installing, removing, and upgrading packages across **15 package managers** on Linux (including Termux), macOS, BSD, and Windows:
 
 - **Linux system, Termux & AUR**: `pkg` (Termux), `nala`, `apt`, `dnf`, `pacman`, `paru`, `yay`, `zypper`, `apk`
 - **Universal**: `flatpak`, `snap`, `brew` (formulae + macOS casks)
@@ -14,7 +14,7 @@ Built in Go with Bubble Tea & Lipgloss — a single native binary with **zero ex
 
 ## Quick Install
 
-### Linux / macOS / Termux (Android) / BSD
+### Linux / Termux / macOS / BSD
 ```bash
 curl -fsSL https://raw.githubusercontent.com/gabrielmsilva00/pmget/main/install.sh | bash
 ```
@@ -56,9 +56,9 @@ pmget --self-upgrade
 
 ## Highlights in v2
 
-- **Single Native Go Binary (16 Targets)**: Instant startup, zero `fzf`/Bash/Git Bash dependencies, prebuilt static binaries for Linux (`amd64`/`arm64`/`arm`/`386`/`riscv64`), Android/Termux (`arm64`), macOS (`amd64`/`arm64`), Windows (`amd64`/`arm64`/`386`), FreeBSD, OpenBSD, and NetBSD — plus automatic native source fallback in `install.sh`.
-- **Full Mouse & Dracula-Styled TUI**: Hover highlights across rows, clickable header pills (`All`/`Installed`/`Upgrades`/`Pending`, `Sudo`, `Update`, `Info`, `Apply`), badge click & double-click staging, right-click copy, wheel scrolling in lists, previews, logs, and modals, plus clickable modal items & buttons.
-- **Multi-PM Switcher**: Detects every supported package manager installed on your machine and lets you switch live inside the TUI (`m` or click `[▾ pm]`) while preserving pending selections per manager.
+- **Single Native Go Binary (15 Targets)**: Instant startup, zero `fzf`/Bash/Git Bash dependencies, prebuilt static binaries for Linux (`amd64`/`arm64`/`arm`/`386`/`riscv64` — including Termux on ARM/x86), macOS (`amd64`/`arm64`), Windows (`amd64`/`arm64`/`386`), FreeBSD, OpenBSD, and NetBSD — plus automatic native source fallback in `install.sh`.
+- **Search-First, Full Mouse & Mobile-Ready TUI**: Always ready to type and filter live without accidental single-key triggers — dedicated search bar, responsive header/tabs/footer for narrow Termux/mobile screens, hover highlights, clickable pills (`All`/`Installed`/`Upgrades`/`Pending`, `↑All`, `Sudo`, `Update`, `Info`, `Apply`, `?`), badge click & double-click staging, right-click copy, wheel scrolling, and clickable modals.
+- **Multi-PM Switcher**: Detects every supported package manager installed on your machine and lets you switch live inside the TUI (`Ctrl+P` or click `[▾ pm]`) while preserving pending selections per manager.
 - **Responsive Split Preview**: Side-by-side metadata pane on wide terminals (`>= 112` cols), top/bottom split on narrower screens, async debounced loading with per-session caching.
 - **Integrated Jobs Panel & Log Viewer**: Execute installs, removals, upgrades, metadata updates, and autoremove without leaving `pmget`. Track live spinner & output tail, click any job for its scrollable full log, right-click to stop/dismiss, and auto-refresh inventory on completion.
 - **Zero-Password Privilege Elevation**: `pmget` **never reads or holds your sudo password in memory**. On Linux, elevation resolves automatically in order: active OS `sudo` ticket (`sudo -n`) → `SUDO_ASKPASS` (`sudo -A -v`) → native desktop Polkit dialog (`pkexec`, batching multi-step jobs into a single prompt without leaving the TUI) → native `sudo -v` on `/dev/tty`. Toggle `auto`/`pkexec`/`sudo` anytime via `A` in the confirmation modal.
@@ -77,30 +77,30 @@ pmget --refresh        # Bypass catalog & upgrade caches
 pmget --wsl --pm apt   # From Windows, run inside the default WSL distro
 ```
 
-#### Keyboard & Mouse Controls
+#### Keyboard & Mouse Controls (Search-First Mode)
 | Input | Action |
 | --- | --- |
-| `/` | Focus live ranked fuzzy search (`Esc` exits, 2nd `Esc` clears) |
+| Type anywhere | Live ranked fuzzy search (`Backspace` / `Ctrl+W` / `Ctrl+K` edit/clear) |
 | `Ctrl+S` | Remote store search (`snap`, `paru`, `yay`) |
-| `↑`/`↓`, `j`/`k`, Wheel | Navigate list (`g`/`G`, `PgUp`/`PgDn`) |
-| `1` / `2` / `3` / `4` | Switch filter tabs: All / Installed / Upgrades / Pending |
+| `↑`/`↓`, `PgUp`/`PgDn`, `Home`/`End`, Wheel | Navigate list (`Ctrl+T` / `Ctrl+B` top/bottom) |
+| `Alt+1` / `2` / `3` / `4` / Click tab | Switch filter tabs: All / Installed / Upgrades / Pending |
 | `Space` / `←` / `→` / Click badge / Double-Click | Stage or cycle action (`[+]` Install / `[↑]` Upgrade / `[-]` Remove) |
 | `Enter` / Click `[Apply]` | Confirm modal (`Enter` Jobs Panel, `F` Foreground TTY, `A` Auth mode) |
-| `u` / `Ctrl+U` | Select all available upgrades |
-| `U` / Click `[↻ Update]` | Update package manager metadata cache |
-| `r` / `Ctrl+R` | Refresh package lists (bypass cache) |
-| `a` | Run autoremove / cleanup (when supported) |
-| `x` | Clear all staged selections |
+| `Ctrl+U` / `Alt+U` / Click `[↑All]` | Select all available upgrades |
+| `Alt+M` / Click `[↻ Update]` | Update package manager metadata cache |
+| `Ctrl+R` / `Alt+R` | Refresh package lists (bypass cache) |
+| `Alt+A` | Run autoremove / cleanup (when supported) |
+| `Ctrl+X` | Clear all staged selections |
 | `Tab` / Click `[Sudo]` | Toggle privilege elevation (Linux system managers) |
-| `m` / `Ctrl+P` / Click `[▾ pm]` | Switch detected package manager |
-| `v` / `Ctrl+V` / Click `[Info]` | Toggle split info preview (`[`/`]` or Wheel to scroll) |
-| `y` / Right-Click | Copy package name to clipboard |
-| `Y` / `Alt+Click` | Copy CLI install/upgrade/remove command |
-| `e` | Copy installed package list to clipboard |
-| Click Job / `L` | Open scrollable full job output log |
+| `Ctrl+P` / Click `[▾ pm]` | Switch detected package manager |
+| `Ctrl+V` / Click `[Info]` | Toggle split info preview (`Alt+[`/`]` or Wheel to scroll) |
+| `Ctrl+Y` / Right-Click | Copy package name to clipboard |
+| `Alt+Y` / `Alt+Click` | Copy CLI install/upgrade/remove command |
+| `Ctrl+E` | Copy installed package list to clipboard |
+| Click Job / `Ctrl+L` | Open scrollable full job output log |
 | Right-Click Job | Stop running job / dismiss finished job |
-| `?` | Show full help overlay |
-| `q` / `Esc` | Quit (prompts if staged changes exist) |
+| `F1` / `Alt+?` / Click `[?]` | Show full help overlay |
+| `Esc` / `Ctrl+C` | Clear search query; press `Esc` again on empty query to quit |
 
 > Tip: Footer hint icons (`󱁐/󰍽²`) render crisply with any [Nerd Font](https://www.nerdfonts.com/) (e.g., JetBrainsMono Nerd Font).
 
@@ -128,7 +128,7 @@ pmget --self-upgrade
 ```bash
 go vet ./...
 go test -race ./...
-make cross    # Cross-compile Linux, macOS, and Windows (amd64 + arm64)
+make cross    # Cross-compile all 15 static targets (Linux, macOS, Windows, BSD)
 make install  # Build and install to ~/.local/bin/pmget
 ```
 

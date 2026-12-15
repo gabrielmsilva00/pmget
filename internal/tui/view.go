@@ -9,9 +9,10 @@ import (
 	"github.com/gabrielmsilva00/pmget/internal/upgrade"
 )
 
-// rebuildChrome precomputes header and sub-bar pieces and their X hit-test bounds.
+// rebuildChrome precomputes header, search bar, and filter tab bar pieces and X bounds.
 func (m *Model) rebuildChrome() {
 	m.buildHeaderBar()
+	m.buildSearchBar()
 	m.buildSubBar()
 }
 
@@ -27,6 +28,7 @@ func (m *Model) buildHeaderBar() {
 	}
 
 	m.headerHits = nil
+	compact := m.width < 88
 
 	verText := "v" + m.version
 	verOutdated := m.remoteVersion != "" && upgrade.CompareVersions(m.version, m.remoteVersion) < 0
@@ -35,38 +37,61 @@ func (m *Model) buildHeaderBar() {
 	}
 
 	add(&left, " pmget ", false, 0, false, false)
-	add(&left, verText, false, 0, !verOutdated, verOutdated)
-	add(&left, "  ", false, 0, false, false)
+	if !compact {
+		add(&left, verText, false, 0, !verOutdated, verOutdated)
+		add(&left, "  ", false, 0, false, false)
+	}
 
 	pmLabel := "[" + m.backend.Name() + "]"
 	if len(m.allBackends) > 1 {
 		pmLabel = "[▾ " + m.backend.Name() + "]"
 	}
 	add(&left, pmLabel, true, hitPM, true, false)
-	add(&left, "  "+m.osLabel, false, 0, false, false)
+	if !compact && m.width >= 96 {
+		add(&left, "  "+m.osLabel, false, 0, false, false)
+	}
 
 	var right []uiPiece
 	inst, rem, upgr := m.pendingCounts()
 	pendingTotal := inst + rem + upgr
 	if pendingTotal > 0 {
-		add(&right, fmt.Sprintf(" Apply (%d) ", pendingTotal), true, hitApply, true, false)
+		if compact {
+			add(&right, fmt.Sprintf(" Apply(%d) ", pendingTotal), true, hitApply, true, false)
+		} else {
+			add(&right, fmt.Sprintf(" Apply (%d) ", pendingTotal), true, hitApply, true, false)
+		}
 		add(&right, " ", false, 0, false, false)
 	}
 	if m.backend.SupportsSudo() {
-		sudoLabel := "[Sudo: OFF]"
-		if m.sudoOn {
+		var sudoLabel string
+		if compact {
+			sudoLabel = "[Sudo]"
+		} else if m.sudoOn {
 			sudoLabel = "[Sudo: ON]"
+		} else {
+			sudoLabel = "[Sudo: OFF]"
 		}
 		add(&right, sudoLabel, true, hitSudo, m.sudoOn, !m.sudoOn)
 		add(&right, " ", false, 0, false, false)
 	}
-	add(&right, "[↻ Update]", true, hitUpdate, false, false)
+	if compact {
+		add(&right, "[↻]", true, hitUpdate, false, false)
+	} else {
+		add(&right, "[↻ Update]", true, hitUpdate, false, false)
+	}
 	add(&right, " ", false, 0, false, false)
 	infoLabel := "[Info]"
-	if m.previewOpen {
+	if compact {
+		infoLabel = "[i]"
+		if m.previewOpen {
+			infoLabel = "[i●]"
+		}
+	} else if m.previewOpen {
 		infoLabel = "[Info ●]"
 	}
 	add(&right, infoLabel, true, hitInfo, m.previewOpen, false)
+	add(&right, " ", false, 0, false, false)
+	add(&right, "[?]", true, hitHelp, false, false)
 	add(&right, " ", false, 0, false, false)
 
 	lw := piecesWidth(left)
@@ -93,6 +118,55 @@ func (m *Model) buildHeaderBar() {
 	m.headerParts = parts
 }
 
+func (m *Model) buildSearchBar() {
+	m.searchHits = nil
+	var parts []uiPiece
+	add := func(text string, hit bool, kind hitKind, active, warn bool) {
+		idx := -1
+		if hit {
+			idx = len(m.searchHits)
+			m.searchHits = append(m.searchHits, uiHit{Kind: kind})
+		}
+		parts = append(parts, uiPiece{text: text, hitIdx: idx, kind: kind, active: active, warn: warn})
+	}
+
+	add(" ", false, 0, false, false)
+	if m.query != "" {
+		add("> "+m.query+"█", true, hitSearchBox, true, false)
+		add(" ", false, 0, false, false)
+		add("[×]", true, hitClearSearch, false, true)
+	} else {
+		add("> Type to search packages...█", true, hitSearchBox, false, false)
+	}
+	if m.backend.SupportsRemoteSearch() && strings.TrimSpace(m.query) != "" {
+		add(" ", false, 0, false, false)
+		label := "[Remote ^S]"
+		if m.remoteSearching {
+			label = "[" + spinnerFrames[m.spinnerIdx] + " Remote]"
+		}
+		add(label, true, hitRemoteSearch, m.remoteSearching, false)
+	}
+
+	countText := fmt.Sprintf(" %d shown ", len(m.filtered))
+	used := piecesWidth(parts)
+	cw := ansi.StringWidth(countText)
+	if used+cw < m.width {
+		add(strings.Repeat(" ", m.width-used-cw), false, 0, false, false)
+		add(countText, false, 0, false, false)
+	}
+
+	x := 0
+	for i := range parts {
+		w := ansi.StringWidth(parts[i].text)
+		if parts[i].hitIdx >= 0 {
+			m.searchHits[parts[i].hitIdx].StartX = x
+			m.searchHits[parts[i].hitIdx].EndX = x + w
+		}
+		x += w
+	}
+	m.searchParts = parts
+}
+
 func (m *Model) buildSubBar() {
 	m.subHits = nil
 	var parts []uiPiece
@@ -107,48 +181,37 @@ func (m *Model) buildSubBar() {
 
 	inst, rem, upgr := m.pendingCounts()
 	pendingTotal := inst + rem + upgr
+	compact := m.width < 66
 
 	add(" ", false, 0, false, false)
 	add(fmt.Sprintf("[All %d]", len(m.items)), true, hitFilterAll, m.filterMode == search.FilterAll, false)
 	add(" ", false, 0, false, false)
-	add(fmt.Sprintf("[Installed %d]", len(m.installedMap)), true, hitFilterInstalled, m.filterMode == search.FilterInstalled, false)
-	add(" ", false, 0, false, false)
-	add(fmt.Sprintf("[Upgrades %d]", len(m.upgradeMap)), true, hitFilterUpgradeable, m.filterMode == search.FilterUpgradeable, len(m.upgradeMap) > 0)
-	add(" ", false, 0, false, false)
-	add(fmt.Sprintf("[Pending %d]", pendingTotal), true, hitFilterPending, m.filterMode == search.FilterPending, pendingTotal > 0)
-	add("   ", false, 0, false, false)
-
-	// Search input region
-	var searchText string
-	if m.searchActive {
-		searchText = "/ " + m.query + "█"
-	} else if m.query != "" {
-		searchText = "/ " + m.query
+	if compact {
+		add(fmt.Sprintf("[Inst %d]", len(m.installedMap)), true, hitFilterInstalled, m.filterMode == search.FilterInstalled, false)
+		add(" ", false, 0, false, false)
+		add(fmt.Sprintf("[Upgr %d]", len(m.upgradeMap)), true, hitFilterUpgradeable, m.filterMode == search.FilterUpgradeable, len(m.upgradeMap) > 0)
+		add(" ", false, 0, false, false)
+		add(fmt.Sprintf("[Pend %d]", pendingTotal), true, hitFilterPending, m.filterMode == search.FilterPending, pendingTotal > 0)
 	} else {
-		searchText = "/ search packages..."
+		add(fmt.Sprintf("[Installed %d]", len(m.installedMap)), true, hitFilterInstalled, m.filterMode == search.FilterInstalled, false)
+		add(" ", false, 0, false, false)
+		add(fmt.Sprintf("[Upgrades %d]", len(m.upgradeMap)), true, hitFilterUpgradeable, m.filterMode == search.FilterUpgradeable, len(m.upgradeMap) > 0)
+		add(" ", false, 0, false, false)
+		add(fmt.Sprintf("[Pending %d]", pendingTotal), true, hitFilterPending, m.filterMode == search.FilterPending, pendingTotal > 0)
 	}
-	add(searchText, true, hitSearchBox, m.searchActive, false)
 
-	if m.query != "" {
-		add(" ", false, 0, false, false)
-		add("[×]", true, hitClearSearch, false, true)
-	}
-	if m.backend.SupportsRemoteSearch() && strings.TrimSpace(m.query) != "" {
-		add(" ", false, 0, false, false)
-		label := "[Remote ^S]"
-		if m.remoteSearching {
-			label = "[" + spinnerFrames[m.spinnerIdx] + " Remote]"
+	if len(m.upgradeMap) > 0 {
+		upgrBtn := "[↑ All Upgrades]"
+		if compact {
+			upgrBtn = "[↑All]"
 		}
-		add(label, true, hitRemoteSearch, m.remoteSearching, false)
-	}
-
-	// Right-aligned match counter
-	countText := fmt.Sprintf(" %d shown ", len(m.filtered))
-	used := piecesWidth(parts)
-	cw := ansi.StringWidth(countText)
-	if used+cw < m.width {
-		add(strings.Repeat(" ", m.width-used-cw), false, 0, false, false)
-		add(countText, false, 0, false, false)
+		used := piecesWidth(parts)
+		bw := ansi.StringWidth(upgrBtn) + 1
+		if used+bw < m.width {
+			add(strings.Repeat(" ", m.width-used-bw), false, 0, false, false)
+			add(upgrBtn, true, hitUpgradeAll, false, true)
+			add(" ", false, 0, false, false)
+		}
 	}
 
 	x := 0
@@ -183,7 +246,11 @@ func (m Model) View() string {
 	b.WriteString(m.renderHeaderBar())
 	b.WriteByte('\n')
 
-	// 2. Filter tabs & search bar (row 1)
+	// 2. Live search bar (row 1)
+	b.WriteString(m.renderSearchBar())
+	b.WriteByte('\n')
+
+	// 3. Filter tabs bar (row 2)
 	b.WriteString(m.renderSubBar())
 	b.WriteByte('\n')
 
@@ -258,22 +325,18 @@ func (m Model) renderHeaderBar() string {
 	return renderHighlightedLine(b.String(), m.width, headerBgSeq)
 }
 
-func (m Model) renderSubBar() string {
+func (m Model) renderSearchBar() string {
 	var b strings.Builder
-	for _, p := range m.subParts {
+	for _, p := range m.searchParts {
 		if p.hitIdx < 0 {
 			b.WriteString(styleFooterMeta.Render(p.text))
 			continue
 		}
-		isHover := p.hitIdx == m.hoverSub
+		isHover := p.hitIdx == m.hoverSearch
 		switch p.kind {
 		case hitSearchBox:
 			if p.active {
 				b.WriteString(styleSearchActive.Render(p.text))
-			} else if isHover {
-				b.WriteString(stylePillHover.Render(p.text))
-			} else if m.query != "" {
-				b.WriteString(styleHeaderText.Render(p.text))
 			} else {
 				b.WriteString(styleSearchIdle.Render(p.text))
 			}
@@ -284,19 +347,38 @@ func (m Model) renderSubBar() string {
 				b.WriteString(styleFooterMeta.Render(p.text))
 			}
 		default:
-			switch {
-			case isHover:
+			if isHover {
 				b.WriteString(stylePillHover.Render(p.text))
-			case p.active:
+			} else if p.active {
 				b.WriteString(stylePillActive.Render(p.text))
-			case p.warn:
-				b.WriteString(stylePillWarn.Render(p.text))
-			default:
+			} else {
 				b.WriteString(stylePill.Render(p.text))
 			}
 		}
 	}
 	return renderHighlightedLine(b.String(), m.width, subBarBgSeq)
+}
+
+func (m Model) renderSubBar() string {
+	var b strings.Builder
+	for _, p := range m.subParts {
+		if p.hitIdx < 0 {
+			b.WriteString(styleFooterMeta.Render(p.text))
+			continue
+		}
+		isHover := p.hitIdx == m.hoverSub
+		switch {
+		case isHover:
+			b.WriteString(stylePillHover.Render(p.text))
+		case p.active:
+			b.WriteString(stylePillActive.Render(p.text))
+		case p.warn:
+			b.WriteString(stylePillWarn.Render(p.text))
+		default:
+			b.WriteString(stylePill.Render(p.text))
+		}
+	}
+	return renderHighlightedLine(b.String(), m.width, headerBgSeq)
 }
 
 func (m Model) renderBody() []string {
@@ -371,11 +453,23 @@ func (m Model) renderList(width, height int) []string {
 		return lines
 	}
 
-	// Dynamic column widths based on available list width.
-	// Gutter(2) + Badge(4) + Name(nameW) + gap(2) + Version(verW) + gap(2) + Desc(rem)
-	nameW := minInt(32, maxInt(16, width*30/100))
-	verW := minInt(24, maxInt(12, width*22/100))
-	showDesc := width >= 54
+	// Dynamic column widths based on available list width (mobile-friendly).
+	var nameW, verW int
+	var showDesc bool
+	switch {
+	case width < 58:
+		nameW = maxInt(14, width*54/100)
+		verW = maxInt(10, width-nameW-9)
+		showDesc = false
+	case width < 82:
+		nameW = maxInt(16, width*36/100)
+		verW = maxInt(14, width*26/100)
+		showDesc = true
+	default:
+		nameW = minInt(32, maxInt(16, width*30/100))
+		verW = minInt(24, maxInt(14, width*22/100))
+		showDesc = true
+	}
 	descW := width - (2 + 4 + nameW + 2 + verW + 2)
 	if descW < 8 {
 		showDesc = false
@@ -557,32 +651,34 @@ func (m Model) renderFooter() string {
 	}
 	line1 = padLine(line1, m.width)
 
-	var hints []string
-	if m.searchActive {
-		hints = []string{
-			hintItem("Type", "Filter"),
-			hintItem("↑↓", "Move"),
-			hintItem("←→", "Stage"),
-			hintItem("Esc", "Done"),
-			hintItem("⏎", "Apply"),
-		}
-		if m.backend.SupportsRemoteSearch() {
-			hints = append(hints, hintItem("^S", "Remote"))
-		}
-	} else {
-		hints = []string{
-			hintItem("/", "Search"),
-			hintItem("󱁐/󰍽²", "Stage"),
-			hintItem("⏎", "Apply"),
-			hintItem("u", "Upgr All"),
-			hintItem("U", "Update"),
-			hintItem("v", "Info"),
-			hintItem("m", "PM"),
-			hintItem("y", "Copy"),
-			hintItem("?", "Help"),
-			hintItem("q", "Quit"),
-		}
+	allHints := []string{
+		hintItem("Type", "Search"),
+		hintItem("󱁐/󰍽²", "Stage"),
+		hintItem("⏎", "Apply"),
+		hintItem("^U", "UpgrAll"),
+		hintItem("^V", "Info"),
+		hintItem("^P", "PM"),
+		hintItem("^R", "Refresh"),
+		hintItem("Esc", "Clear/Quit"),
 	}
-	line2 := renderHighlightedLine(" "+strings.Join(hints, "  "), m.width, headerBgSeq)
+	if m.backend.SupportsRemoteSearch() && strings.TrimSpace(m.query) != "" {
+		allHints = append([]string{hintItem("^S", "Remote")}, allHints...)
+	}
+	// Fit whole hint items cleanly without ever truncating mid-word on narrow/mobile screens.
+	var shown []string
+	usedW := 1
+	for _, h := range allHints {
+		w := ansi.StringWidth(h)
+		sep := 0
+		if len(shown) > 0 {
+			sep = 2
+		}
+		if usedW+sep+w > m.width {
+			break
+		}
+		shown = append(shown, h)
+		usedW += sep + w
+	}
+	line2 := renderHighlightedLine(" "+strings.Join(shown, "  "), m.width, headerBgSeq)
 	return line1 + "\n" + line2
 }

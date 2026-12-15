@@ -22,7 +22,7 @@ import (
 	"github.com/gabrielmsilva00/pmget/internal/upgrade"
 )
 
-var version = "2.0.0"
+var version = "2.2.0"
 
 type cliConfig struct {
 	CLIMode     bool
@@ -243,15 +243,16 @@ Options:
   -v, --version               Show version
   -h, --help                  Show this help
 
-TUI Controls:
-  /                           Live fuzzy search (Ctrl+S remote search for snap/AUR)
-  ↑/↓, j/k, Wheel             Navigate list · 1/2/3/4 filter tabs
+TUI Controls (Search-First Mode):
+  Type                        Live fuzzy search (Backspace / Ctrl+W / Ctrl+K clear)
+  ↑/↓, PgUp/PgDn, Wheel       Navigate list · Alt+1/2/3/4 or click filter tabs
   Space / ← / → / Dbl-Click   Stage or cycle action (Install / Upgrade / Remove)
   Enter / Click [Apply]       Confirm modal (Enter Jobs · F TTY · A Auth mode)
-  u / U / r / a               Select all upgrades / Update metadata / Refresh / Autoremove
-  Tab / m / v / ?             Toggle sudo / Switch PM / Toggle info preview / Help
-  y / Y / e                   Copy name / Copy CLI command / Export installed list
-  Click job / Right-Click job Open full log viewer / Stop or dismiss job
+  Ctrl+U / Ctrl+R / Alt+M     Select all upgrades / Refresh / Update metadata
+  Tab / Ctrl+P / Ctrl+V / F1  Toggle sudo / Switch PM / Toggle info preview / Help
+  Ctrl+Y / Alt+Y / Ctrl+E     Copy name / Copy CLI command / Export installed list
+  Click job / Right-Click job Open full log viewer (Ctrl+L) / Stop or dismiss job
+  Esc / Ctrl+C                Clear search (or quit when search is empty)
 
 Preferences:
   Saved automatically to ~/.config/pmget/config.json (override dir via PMGET_CONFIG_DIR).

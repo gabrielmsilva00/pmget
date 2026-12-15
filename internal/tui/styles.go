@@ -15,6 +15,12 @@ const (
 	subBarBgSeq   = "\x1b[48;2;33;34;44m" // #21222C
 )
 
+func init() {
+	// Dracula palette uses explicit colors; skip termenv OSC 11 background query
+	// so late terminal responses can never leak into Search-First input.
+	lipgloss.SetHasDarkBackground(true)
+}
+
 var (
 	styleBrand          = lipgloss.NewStyle().Foreground(lipgloss.Color("#BD93F9")).Bold(true)
 	styleVersionOk      = lipgloss.NewStyle().Foreground(lipgloss.Color("#50FA7B"))

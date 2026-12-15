@@ -45,8 +45,8 @@ func TestOSLabel(t *testing.T) {
 		{"linux", "", "", "Linux 6.12", false, "Linux"},
 		{"linux", "Ubuntu", "", "", false, "Linux (WSL)"},
 		{"linux", "", "", "Linux 6.6.87-microsoft-standard-WSL2", false, "Linux (WSL)"},
-		{"android", "", "", "", true, "Android (Termux)"},
-		{"linux", "", "", "Linux 5.15", true, "Android (Termux)"},
+		{"android", "", "", "", true, "Linux (Termux)"},
+		{"linux", "", "", "Linux 5.15", true, "Linux (Termux)"},
 	}
 	for _, tc := range cases {
 		if got := osLabelFor(tc.goos, tc.distro, tc.interop, tc.proc, tc.termux); got != tc.want {

@@ -96,7 +96,7 @@ func OSLabel() string {
 
 func osLabelFor(goos, wslDistro, wslInterop, procVersion string, termux bool) string {
 	if termux {
-		return "Android (Termux)"
+		return "Linux (Termux)"
 	}
 	switch goos {
 	case "windows":

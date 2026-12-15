@@ -61,11 +61,13 @@ const (
 	hitSudo
 	hitUpdate
 	hitInfo
+	hitHelp
 	hitApply
 	hitFilterAll
 	hitFilterInstalled
 	hitFilterUpgradeable
 	hitFilterPending
+	hitUpgradeAll
 	hitSearchBox
 	hitClearSearch
 	hitRemoteSearch
@@ -144,7 +146,6 @@ type Model struct {
 	pendingByPM map[string]map[string]search.State
 
 	filterMode   search.FilterMode
-	searchActive bool
 	query        string
 	sudoOn       bool
 	forceRefresh bool
@@ -156,17 +157,20 @@ type Model struct {
 	remoteGen       int
 	spinnerIdx      int
 
-	cursor   int
-	offset   int
-	hoverRow int
-	hoverHit int // index into headerHits (row 0)
-	hoverSub int // index into subBarHits (row 1)
+	cursor      int
+	offset      int
+	hoverRow    int
+	hoverHit    int // index into headerHits (row 0)
+	hoverSearch int // index into searchHits (row 1)
+	hoverSub    int // index into subHits (row 2)
 
 	width  int
 	height int
 
 	headerParts []uiPiece
 	headerHits  []uiHit
+	searchParts []uiPiece
+	searchHits  []uiHit
 	subParts    []uiPiece
 	subHits     []uiHit
 
@@ -250,6 +254,7 @@ func NewModel(opts Options) Model {
 		loading:       true,
 		hoverRow:      -1,
 		hoverHit:      -1,
+		hoverSearch:   -1,
 		hoverSub:      -1,
 		hoverJobLine:  -1,
 		hoverModalRow: -1,
@@ -620,7 +625,7 @@ func (m *Model) showToast(text string, isErr bool) tea.Cmd {
 }
 
 // Layout geometry helpers (must match View exactly).
-func (m Model) headerRows() int { return 2 } // Row 0 header + Row 1 tabs/search
+func (m Model) headerRows() int { return 3 } // Row 0 header + Row 1 search + Row 2 filter tabs
 func (m Model) footerRows() int { return 2 } // Line 1 status/toast + Line 2 hints
 
 func (m Model) bodyHeight() int {

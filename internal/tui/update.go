@@ -213,58 +213,27 @@ func (m *Model) handleKey(msg tea.KeyMsg) tea.Cmd {
 		return m.handleModalKey(msg)
 	}
 
-	// Shared shortcuts that work in BOTH Search Mode and Normal Mode.
+	// Search-first mode: printable characters ALWAYS filter live without
+	// triggering destructive shortcuts. Control/Alt/navigation keys drive actions.
 	switch msg.String() {
-	case "tab":
-		return m.toggleSudo()
-	case "ctrl+v", "alt+v":
-		return m.togglePreview()
-	case "ctrl+u", "alt+u":
-		return m.selectAllUpgrades()
-	case "ctrl+r":
-		return m.triggerLoad(true)
-	case "ctrl+p":
-		return m.openPMSwitchModal()
-	case "ctrl+t", "alt+t":
-		m.cursor = 0
-		m.clampCursor()
-		return m.schedulePreview()
-	case "ctrl+b", "alt+b":
-		m.cursor = maxInt(0, len(m.filtered)-1)
-		m.clampCursor()
-		return m.schedulePreview()
-	case "ctrl+s":
-		if m.backend.SupportsRemoteSearch() && strings.TrimSpace(m.query) != "" {
-			return m.triggerRemoteSearch()
-		}
-	}
-
-	if m.searchActive {
-		return m.handleSearchKey(msg)
-	}
-
-	// Normal mode keys (100% consistent with nv v2).
-	switch msg.String() {
-	case "q":
-		return m.requestQuit()
 	case "esc":
 		if m.query != "" {
 			m.query = ""
 			return m.rebuildFilterPreserveCursor()
 		}
 		return m.requestQuit()
-	case "/":
-		m.searchActive = true
-		m.rebuildChrome()
-		return nil
-	case "?":
+	case "enter":
+		return m.openApplyModal()
+	case "tab":
+		return m.toggleSudo()
+	case "f1", "alt+?":
 		m.modal = modalHelp
 		return nil
 
-	case "up", "k":
+	case "up":
 		m.moveCursor(-1)
 		return m.schedulePreview()
-	case "down", "j":
+	case "down":
 		m.moveCursor(1)
 		return m.schedulePreview()
 	case "pgup":
@@ -273,11 +242,11 @@ func (m *Model) handleKey(msg tea.KeyMsg) tea.Cmd {
 	case "pgdown", "ctrl+d":
 		m.moveCursor(m.listHeight())
 		return m.schedulePreview()
-	case "home", "g":
+	case "home", "ctrl+t", "alt+t":
 		m.cursor = 0
 		m.clampCursor()
 		return m.schedulePreview()
-	case "end", "G":
+	case "end", "ctrl+b", "alt+b":
 		m.cursor = maxInt(0, len(m.filtered)-1)
 		m.clampCursor()
 		return m.schedulePreview()
@@ -289,6 +258,7 @@ func (m *Model) handleKey(msg tea.KeyMsg) tea.Cmd {
 				return m.rebuildFilterPreserveCursor()
 			}
 		}
+		return nil
 	case "left":
 		if it := m.selectedItem(); it != nil {
 			m.cyclePackageState(it.Pkg.ID, -1)
@@ -296,104 +266,93 @@ func (m *Model) handleKey(msg tea.KeyMsg) tea.Cmd {
 				return m.rebuildFilterPreserveCursor()
 			}
 		}
-	case "enter":
-		return m.openApplyModal()
+		return nil
 
-	case "1":
+	case "alt+1":
 		return m.setFilterMode(search.FilterAll)
-	case "2":
+	case "alt+2":
 		return m.setFilterMode(search.FilterInstalled)
-	case "3":
+	case "alt+3":
 		return m.setFilterMode(search.FilterUpgradeable)
-	case "4":
+	case "alt+4":
 		return m.setFilterMode(search.FilterPending)
 
-	case "v":
+	case "ctrl+v", "alt+v":
 		return m.togglePreview()
-	case "u":
+	case "ctrl+u", "alt+u":
 		return m.selectAllUpgrades()
-	case "U":
+	case "alt+m":
 		return m.runMetadataUpdate()
-	case "r":
+	case "ctrl+r", "alt+r":
 		return m.triggerLoad(true)
-	case "m":
+	case "ctrl+p", "alt+p":
 		return m.openPMSwitchModal()
-	case "a":
+	case "alt+a":
 		return m.runAutoremove()
-	case "x":
+	case "ctrl+x", "alt+x":
 		return m.clearPending()
-	case "y", "c":
+	case "ctrl+y":
 		return m.copySelectedName()
-	case "Y", "C":
+	case "alt+y":
 		return m.copySelectedCommand()
-	case "e":
+	case "ctrl+e":
 		return m.exportInstalledToClipboard()
-	case "L":
+	case "ctrl+l":
 		if len(m.jobs) > 0 {
 			m.openLogModal(m.jobs[0])
 		}
-	case "[":
+		return nil
+	case "ctrl+s":
+		if m.backend.SupportsRemoteSearch() && strings.TrimSpace(m.query) != "" {
+			return m.triggerRemoteSearch()
+		}
+		return nil
+	case "alt+[":
 		m.scrollPreview(-3)
-	case "]":
+		return nil
+	case "alt+]":
 		m.scrollPreview(3)
+		return nil
+	case "ctrl+k":
+		if m.query != "" {
+			m.query = ""
+			return m.rebuildFilterPreserveCursor()
+		}
+		return nil
+	case "ctrl+w":
+		if m.query != "" {
+			r := []rune(strings.TrimRight(m.query, " "))
+			for len(r) > 0 && r[len(r)-1] != ' ' {
+				r = r[:len(r)-1]
+			}
+			m.query = string(r)
+			return m.rebuildFilterPreserveCursor()
+		}
+		return nil
 	}
-	return nil
-}
 
-func (m *Model) handleSearchKey(msg tea.KeyMsg) tea.Cmd {
 	switch msg.Type {
-	case tea.KeyEsc:
-		m.searchActive = false
-		m.rebuildChrome()
-		return nil
-	case tea.KeyEnter:
-		if inst, rem, upgr := m.pendingCounts(); inst+rem+upgr > 0 {
-			m.searchActive = false
-			m.rebuildChrome()
-			return m.openApplyModal()
-		}
-		m.searchActive = false
-		m.rebuildChrome()
-		return nil
-	case tea.KeyUp:
-		m.moveCursor(-1)
-		return m.schedulePreview()
-	case tea.KeyDown:
-		m.moveCursor(1)
-		return m.schedulePreview()
-	case tea.KeyPgUp:
-		m.moveCursor(-m.listHeight())
-		return m.schedulePreview()
-	case tea.KeyPgDown:
-		m.moveCursor(m.listHeight())
-		return m.schedulePreview()
-	case tea.KeyRight:
-		if it := m.selectedItem(); it != nil {
-			m.cyclePackageState(it.Pkg.ID, 1)
-		}
-		return nil
-	case tea.KeyLeft:
-		if it := m.selectedItem(); it != nil {
-			m.cyclePackageState(it.Pkg.ID, -1)
-		}
-		return nil
 	case tea.KeyBackspace:
 		if r := []rune(m.query); len(r) > 0 {
 			m.query = string(r[:len(r)-1])
 			return m.rebuildFilterPreserveCursor()
 		}
-		return nil
-	case tea.KeyCtrlU:
-		m.query = ""
-		return m.rebuildFilterPreserveCursor()
-	case tea.KeySpace:
-		m.query += " "
-		return m.rebuildFilterPreserveCursor()
 	case tea.KeyRunes:
-		m.query += string(msg.Runes)
-		return m.rebuildFilterPreserveCursor()
+		if !msg.Alt {
+			s := string(msg.Runes)
+			if isTerminalColorReport(s) {
+				return nil
+			}
+			m.query += s
+			return m.rebuildFilterPreserveCursor()
+		}
 	}
 	return nil
+}
+
+// isTerminalColorReport detects leaked OSC 10/11/12 color replies (e.g. "11;rgb:2828/2a2a/3636").
+func isTerminalColorReport(s string) bool {
+	return strings.Contains(s, ";rgb:") || strings.Contains(s, ";rgba:")
 }
 
 func (m *Model) handleModalKey(msg tea.KeyMsg) tea.Cmd {
@@ -467,8 +426,9 @@ func (m *Model) handleMouse(msg tea.MouseMsg) tea.Cmd {
 		return m.handleModalMouse(msg)
 	}
 
-	// Track hover highlights across header, subbar, list, and jobs panel.
+	// Track hover highlights across header, search bar, filter bar, list, and jobs panel.
 	m.hoverHit = -1
+	m.hoverSearch = -1
 	m.hoverSub = -1
 	m.hoverRow = -1
 	m.hoverJobLine = -1
@@ -487,6 +447,19 @@ func (m *Model) handleMouse(msg tea.MouseMsg) tea.Cmd {
 	}
 
 	if msg.Y == 1 {
+		for i, h := range m.searchHits {
+			if msg.X >= h.StartX && msg.X < h.EndX {
+				m.hoverSearch = i
+				break
+			}
+		}
+		if msg.Action == tea.MouseActionPress && msg.Button == tea.MouseButtonLeft && m.hoverSearch >= 0 {
+			return m.activateHit(m.searchHits[m.hoverSearch].Kind)
+		}
+		return nil
+	}
+
+	if msg.Y == 2 {
 		for i, h := range m.subHits {
 			if msg.X >= h.StartX && msg.X < h.EndX {
 				m.hoverSub = i
@@ -640,6 +613,8 @@ func (m *Model) activateHit(kind hitKind) tea.Cmd {
 		return m.runMetadataUpdate()
 	case hitInfo:
 		return m.togglePreview()
+	case hitHelp:
+		m.modal = modalHelp
 	case hitApply:
 		return m.openApplyModal()
 	case hitFilterAll:
@@ -650,12 +625,12 @@ func (m *Model) activateHit(kind hitKind) tea.Cmd {
 		return m.setFilterMode(search.FilterUpgradeable)
 	case hitFilterPending:
 		return m.setFilterMode(search.FilterPending)
+	case hitUpgradeAll:
+		return m.selectAllUpgrades()
 	case hitSearchBox:
-		m.searchActive = true
-		m.rebuildChrome()
+		// Search is always active.
 	case hitClearSearch:
 		m.query = ""
-		m.searchActive = false
 		return m.rebuildFilterPreserveCursor()
 	case hitRemoteSearch:
 		return m.triggerRemoteSearch()

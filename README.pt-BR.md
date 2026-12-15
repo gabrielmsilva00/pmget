@@ -2,7 +2,7 @@
 
 # pmget v2 — Package Manager Getter
 
-`pmget` é uma TUI e CLI nativa, rápida e navegável por mouse para explorar, instalar, remover e atualizar pacotes em **15 gerenciadores de pacotes** no Linux, Android (Termux), macOS, BSD e Windows:
+`pmget` é uma TUI e CLI nativa, rápida e navegável por mouse para explorar, instalar, remover e atualizar pacotes em **15 gerenciadores de pacotes** no Linux (incluindo Termux), macOS, BSD e Windows:
 
 - **Sistema Linux, Termux e AUR**: `pkg` (Termux), `nala`, `apt`, `dnf`, `pacman`, `paru`, `yay`, `zypper`, `apk`
 - **Universais**: `flatpak`, `snap`, `brew` (formulae + casks no macOS)
@@ -14,7 +14,7 @@ Escrito em Go com Bubble Tea e Lipgloss — binário nativo único com **zero de
 
 ## Instalação Rápida
 
-### Linux / macOS / Termux (Android) / BSD
+### Linux / Termux / macOS / BSD
 ```bash
 curl -fsSL https://raw.githubusercontent.com/gabrielmsilva00/pmget/main/install.sh | bash
 ```
@@ -56,9 +56,9 @@ pmget --self-upgrade
 
 ## Novidades da v2
 
-- **Binário Nativo em Go (16 alvos)**: inicialização instantânea, zero dependência de `fzf`/Bash/Git Bash, binários estáticos prontos para Linux (`amd64`/`arm64`/`arm`/`386`/`riscv64`), Android/Termux (`arm64`), macOS (`amd64`/`arm64`), Windows (`amd64`/`arm64`/`386`), FreeBSD, OpenBSD e NetBSD — com fallback automático para compilação nativa no `install.sh`.
-- **TUI estilo Dracula com Mouse Completo**: hover nas linhas, pills clicáveis no cabeçalho (`All`/`Installed`/`Upgrades`/`Pending`, `Sudo`, `Update`, `Info`, `Apply`), clique no badge ou duplo clique para marcar ações, botão direito para copiar, scroll do mouse na lista, preview, logs e modais, além de itens e botões clicáveis em todos os modais.
-- **Troca Rápida de Package Manager**: detecta todos os gerenciadores suportados na máquina e permite alternar ao vivo na TUI (`m` ou clique em `[▾ pm]`), preservando seleções pendentes por gerenciador.
+- **Binário Nativo em Go (15 alvos)**: inicialização instantânea, zero dependência de `fzf`/Bash/Git Bash, binários estáticos prontos para Linux (`amd64`/`arm64`/`arm`/`386`/`riscv64` — incluindo Termux em ARM/x86), macOS (`amd64`/`arm64`), Windows (`amd64`/`arm64`/`386`), FreeBSD, OpenBSD e NetBSD — com fallback automático para compilação nativa no `install.sh`.
+- **TUI Search-First, Mouse Completo e Responsiva para Mobile**: sempre pronta para digitar e filtrar ao vivo sem disparos acidentais por tecla única — barra de busca dedicada, cabeçalho/abas/rodapé adaptativos para telas estreitas (Termux/mobile), hover nas linhas, pills clicáveis (`All`/`Installed`/`Upgrades`/`Pending`, `↑All`, `Sudo`, `Update`, `Info`, `Apply`, `?`), clique no badge ou duplo clique para marcar ações, botão direito para copiar, scroll do mouse e modais clicáveis.
+- **Troca Rápida de Package Manager**: detecta todos os gerenciadores suportados na máquina e permite alternar ao vivo na TUI (`Ctrl+P` ou clique em `[▾ pm]`), preservando seleções pendentes por gerenciador.
 - **Preview Dividido Responsivo**: painel lateral de metadados em terminais largos (`>= 112` colunas) ou divisão superior/inferior em telas menores, com carregamento assíncrono com debounce e cache na sessão.
 - **Painel de Jobs Integrado e Visualizador de Logs**: execute instalações, remoções, atualizações, update de cache e autoremove sem sair do `pmget`. Acompanhe o spinner e a última linha ao vivo, clique no job para abrir o log completo com scroll, clique com o botão direito para interromper/dispensar e tenha recarga automática do inventário ao concluir.
 - **Elevação de Privilégios Zero-Senha**: o `pmget` **nunca lê nem armazena sua senha de sudo na memória**. No Linux, a elevação resolve automaticamente nesta ordem: ticket `sudo` ativo no SO (`sudo -n`) → `SUDO_ASKPASS` (`sudo -A -v`) → diálogo nativo do sistema via Polkit (`pkexec`, agrupando múltiplos comandos do mesmo job em um único prompt sem sair da TUI) → `sudo -v` nativo no `/dev/tty`. Alterne `auto`/`pkexec`/`sudo` pela tecla `A` no modal de confirmação.
@@ -77,30 +77,30 @@ pmget --refresh        # Ignora os caches de catálogo e atualizações
 pmget --wsl --pm apt   # No Windows, executa dentro da distro WSL padrão
 ```
 
-#### Atalhos de Teclado e Mouse
+#### Atalhos de Teclado e Mouse (Modo Search-First)
 | Entrada | Ação |
 | --- | --- |
-| `/` | Focar busca fuzzy ranqueada (`Esc` sai, 2º `Esc` limpa) |
+| Digitar direto | Busca fuzzy ranqueada ao vivo (`Backspace` / `Ctrl+W` / `Ctrl+K` edita/limpa) |
 | `Ctrl+S` | Busca remota na loja (`snap`, `paru`, `yay`) |
-| `↑`/`↓`, `j`/`k`, Scroll | Navegar na lista (`g`/`G`, `PgUp`/`PgDn`) |
-| `1` / `2` / `3` / `4` | Alternar abas: All / Installed / Upgrades / Pending |
+| `↑`/`↓`, `PgUp`/`PgDn`, `Home`/`End`, Scroll | Navegar na lista (`Ctrl+T` / `Ctrl+B` topo/fim) |
+| `Alt+1` / `2` / `3` / `4` / Clique na aba | Alternar abas: All / Installed / Upgrades / Pending |
 | `Space` / `←` / `→` / Clique no badge / Duplo clique | Marcar ou alternar ação (`[+]` Instalar / `[↑]` Atualizar / `[-]` Remover) |
 | `Enter` / Clique em `[Apply]` | Modal de confirmação (`Enter` Painel de Jobs, `F` TTY em primeiro plano, `A` Modo de auth) |
-| `u` / `Ctrl+U` | Selecionar todas as atualizações disponíveis |
-| `U` / Clique em `[↻ Update]` | Atualizar metadados/cache do gerenciador |
-| `r` / `Ctrl+R` | Recarregar listas de pacotes (ignorando cache) |
-| `a` | Executar autoremove / limpeza (quando suportado) |
-| `x` | Limpar todas as seleções pendentes |
+| `Ctrl+U` / `Alt+U` / Clique em `[↑All]` | Selecionar todas as atualizações disponíveis |
+| `Alt+M` / Clique em `[↻ Update]` | Atualizar metadados/cache do gerenciador |
+| `Ctrl+R` / `Alt+R` | Recarregar listas de pacotes (ignorando cache) |
+| `Alt+A` | Executar autoremove / limpeza (quando suportado) |
+| `Ctrl+X` | Limpar todas as seleções pendentes |
 | `Tab` / Clique em `[Sudo]` | Alternar elevação de privilégios (gerenciadores Linux) |
-| `m` / `Ctrl+P` / Clique em `[▾ pm]` | Trocar gerenciador de pacotes detectado |
-| `v` / `Ctrl+V` / Clique em `[Info]` | Alternar preview de informações (`[`/`]` ou Scroll para rolar) |
-| `y` / Botão direito | Copiar nome do pacote para a área de transferência |
-| `Y` / `Alt+Clique` | Copiar comando CLI de instalação/atualização/remoção |
-| `e` | Copiar lista de pacotes instalados para a área de transferência |
-| Clique no Job / `L` | Abrir log completo do job com rolagem |
+| `Ctrl+P` / Clique em `[▾ pm]` | Trocar gerenciador de pacotes detectado |
+| `Ctrl+V` / Clique em `[Info]` | Alternar preview de informações (`Alt+[`/`]` ou Scroll para rolar) |
+| `Ctrl+Y` / Botão direito | Copiar nome do pacote para a área de transferência |
+| `Alt+Y` / `Alt+Clique` | Copiar comando CLI de instalação/atualização/remoção |
+| `Ctrl+E` | Copiar lista de pacotes instalados para a área de transferência |
+| Clique no Job / `Ctrl+L` | Abrir log completo do job com rolagem |
 | Botão direito no Job | Parar job em execução / dispensar job concluído |
-| `?` | Abrir tela de ajuda completa |
-| `q` / `Esc` | Sair (confirma se houver alterações marcadas) |
+| `F1` / `Alt+?` / Clique em `[?]` | Abrir tela de ajuda completa |
+| `Esc` / `Ctrl+C` | Limpar busca; `Esc` novamente com busca vazia para sair |
 
 > Dica: os ícones de atalho no rodapé (`󱁐/󰍽²`) ficam nítidos com qualquer [Nerd Font](https://www.nerdfonts.com/) (ex.: JetBrainsMono Nerd Font).
 
@@ -128,7 +128,7 @@ pmget --self-upgrade
 ```bash
 go vet ./...
 go test -race ./...
-make cross    # Compilação cruzada para Linux, macOS e Windows (amd64 + arm64)
+make cross    # Compilação cruzada para todos os 15 alvos estáticos (Linux, macOS, Windows, BSD)
 make install  # Compila e instala em ~/.local/bin/pmget
 ```
 

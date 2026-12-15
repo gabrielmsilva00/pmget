@@ -105,9 +105,22 @@ func TestSearchStagingAndConfirmModal(t *testing.T) {
 		t.Fatalf("expected 3 items, got %d", len(m.filtered))
 	}
 
-	// Search for ripgrep
-	u, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("/")})
+	// Regression: typing "java" directly filters without triggering autoremove ('a') or toggling info ('v').
+	for _, r := range "java" {
+		u, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+		m = u.(Model)
+	}
+	if m.query != "java" || !m.previewOpen || len(m.jobs) != 0 {
+		t.Fatalf("typing 'java' must only search: query=%q preview=%v jobs=%d", m.query, m.previewOpen, len(m.jobs))
+	}
+	// Esc clears non-empty query without quitting.
+	u, _ := m.Update(tea.KeyMsg{Type: tea.KeyEsc})
 	m = u.(Model)
+	if m.query != "" || m.modal != modalNone {
+		t.Fatalf("Esc should clear query, got query=%q modal=%v", m.query, m.modal)
+	}
+
+	// Type "ripgrep" directly (no '/' required!) and stage with Space.
 	for _, r := range "ripgrep" {
 		u, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
 		m = u.(Model)
@@ -115,25 +128,22 @@ func TestSearchStagingAndConfirmModal(t *testing.T) {
 	if len(m.filtered) != 1 || m.selectedItem().Pkg.ID != "ripgrep" {
 		t.Fatalf("expected ripgrep match, got %d", len(m.filtered))
 	}
-	// Exit search mode, stage ripgrep with Space
-	u, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
-	m = u.(Model)
-	u, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(" ")})
+	u, _ = m.Update(tea.KeyMsg{Type: tea.KeySpace})
 	m = u.(Model)
 	inst, rem, upgr := m.pendingCounts()
 	if inst != 1 || rem != 0 || upgr != 0 {
 		t.Fatalf("expected +1 install, got +%d -%d ↑%d", inst, rem, upgr)
 	}
 
-	// Copy name via 'y'
-	u, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("y")})
+	// Copy name via Ctrl+Y
+	u, _ = m.Update(tea.KeyMsg{Type: tea.KeyCtrlY})
 	m = u.(Model)
 	if *copied != "ripgrep" {
 		t.Fatalf("expected copied ripgrep, got %q", *copied)
 	}
 
-	// Select all upgrades via 'u'
-	u, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("u")})
+	// Select all upgrades via Ctrl+U
+	u, _ = m.Update(tea.KeyMsg{Type: tea.KeyCtrlU})
 	m = u.(Model)
 	inst, _, upgr = m.pendingCounts()
 	if inst != 1 || upgr != 1 {
@@ -157,10 +167,12 @@ func TestSearchStagingAndConfirmModal(t *testing.T) {
 		t.Fatalf("confirm modal missing expected text:\n%s", view)
 	}
 
-	// Esc closes confirm modal, q opens Quit guard modal because pending > 0
+	// Esc closes confirm modal; Esc clears query; next Esc opens Quit guard modal because pending > 0
 	u, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
 	m = u.(Model)
-	u, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("q")})
+	u, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	m = u.(Model)
+	u, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
 	m = u.(Model)
 	if m.modal != modalQuit {
 		t.Fatalf("expected modalQuit guard, got %v", m.modal)
@@ -170,21 +182,21 @@ func TestSearchStagingAndConfirmModal(t *testing.T) {
 func TestMouseInteractionsAndPMSwitch(t *testing.T) {
 	m, _, _, copied := makeTestModel()
 
-	// Click status badge on first row (row Y=2, X=3) to cycle curl (upgradeable -> StateUpgrade)
-	u, _ := m.Update(tea.MouseMsg{X: 3, Y: 2, Button: tea.MouseButtonLeft, Action: tea.MouseActionPress})
+	// Click status badge on first row (row Y=3, X=3) to cycle curl (upgradeable -> StateUpgrade)
+	u, _ := m.Update(tea.MouseMsg{X: 3, Y: 3, Button: tea.MouseButtonLeft, Action: tea.MouseActionPress})
 	m = u.(Model)
 	if m.states()["curl"] != search.StateUpgrade {
 		t.Fatalf("clicking badge should stage upgrade for curl, got %v", m.states()["curl"])
 	}
 
-	// Right-click on row Y=2 copies package name
-	u, _ = m.Update(tea.MouseMsg{X: 15, Y: 2, Button: tea.MouseButtonRight, Action: tea.MouseActionPress})
+	// Right-click on row Y=3 copies package name
+	u, _ = m.Update(tea.MouseMsg{X: 15, Y: 3, Button: tea.MouseButtonRight, Action: tea.MouseActionPress})
 	m = u.(Model)
 	if *copied != "curl" {
 		t.Fatalf("right-click should copy curl, got %q", *copied)
 	}
 
-	// Click header [Installed] tab in sub-bar (row Y=1)
+	// Click [Installed] tab in filter bar (row Y=2)
 	var instX int
 	for _, h := range m.subHits {
 		if h.Kind == hitFilterInstalled {
@@ -192,14 +204,14 @@ func TestMouseInteractionsAndPMSwitch(t *testing.T) {
 			break
 		}
 	}
-	u, _ = m.Update(tea.MouseMsg{X: instX, Y: 1, Button: tea.MouseButtonLeft, Action: tea.MouseActionPress})
+	u, _ = m.Update(tea.MouseMsg{X: instX, Y: 2, Button: tea.MouseButtonLeft, Action: tea.MouseActionPress})
 	m = u.(Model)
 	if m.filterMode != search.FilterInstalled || len(m.filtered) != 2 {
 		t.Fatalf("clicking Installed pill failed: mode=%v len=%d", m.filterMode, len(m.filtered))
 	}
 
-	// Switch PM via 'm' -> down -> Enter
-	u, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("m")})
+	// Switch PM via Ctrl+P -> down -> Enter
+	u, _ = m.Update(tea.KeyMsg{Type: tea.KeyCtrlP})
 	m = u.(Model)
 	if m.modal != modalPMSwitch {
 		t.Fatalf("expected modalPMSwitch, got %v", m.modal)
@@ -335,8 +347,8 @@ func TestZeroPasswordHybridElevation(t *testing.T) {
 func TestModalMouseSupport(t *testing.T) {
 	m, _, _, _ := makeTestModel()
 
-	// Open Switch Package Manager modal.
-	u, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("m")})
+	// Open Switch Package Manager modal via Ctrl+P.
+	u, _ := m.Update(tea.KeyMsg{Type: tea.KeyCtrlP})
 	m = u.(Model)
 	if m.modal != modalPMSwitch {
 		t.Fatalf("expected modalPMSwitch, got %v", m.modal)
@@ -371,7 +383,7 @@ func TestModalMouseSupport(t *testing.T) {
 	}
 
 	// Reopen modal and click outside box -> closes modal cleanly.
-	u, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("m")})
+	u, _ = m.Update(tea.KeyMsg{Type: tea.KeyCtrlP})
 	m = u.(Model)
 	u, _ = m.Update(tea.MouseMsg{X: 0, Y: 0, Button: tea.MouseButtonLeft, Action: tea.MouseActionPress})
 	m = u.(Model)
@@ -380,7 +392,7 @@ func TestModalMouseSupport(t *testing.T) {
 	}
 
 	// Reopen modal and click [Esc Cancel] footer button -> closes modal cleanly.
-	u, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("m")})
+	u, _ = m.Update(tea.KeyMsg{Type: tea.KeyCtrlP})
 	m = u.(Model)
 	spec = m.computeModalSpec()
 	cancelBtn := spec.buttons[1]
@@ -427,14 +439,14 @@ func TestPersistentPreferences(t *testing.T) {
 		t.Fatalf("initial prefs not restored: preview=%v filter=%v auth=%v", m.previewOpen, m.filterMode, m.authPref)
 	}
 
-	// Toggle sudo (Tab), toggle info (v), switch filter to upgradeable (3), switch PM to flatpak (m -> down -> enter).
+	// Toggle sudo (Tab), toggle info (Ctrl+V), switch filter to upgradeable (Alt+3), switch PM to flatpak (Ctrl+P -> down -> enter).
 	u, _ := m.Update(tea.KeyMsg{Type: tea.KeyTab})
 	m = u.(Model)
-	u, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("v")})
+	u, _ = m.Update(tea.KeyMsg{Type: tea.KeyCtrlV})
 	m = u.(Model)
-	u, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("3")})
+	u, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("3"), Alt: true})
 	m = u.(Model)
-	u, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("m")})
+	u, _ = m.Update(tea.KeyMsg{Type: tea.KeyCtrlP})
 	m = u.(Model)
 	u, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
 	m = u.(Model)
@@ -459,10 +471,24 @@ func TestPersistentPreferences(t *testing.T) {
 		t.Fatal("sudoOn must be false on flatpak even when sudoPref is true")
 	}
 
-	// Switching to Pending tab (4) persists "all" rather than session-only "pending".
-	u, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("4")})
+	// Switching to Pending tab (Alt+4) persists "all" rather than session-only "pending".
+	u, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("4"), Alt: true})
 	m = u.(Model)
 	if saved[len(saved)-1].Filter != "all" {
 		t.Fatalf("pending filter must not be persisted, got %q", saved[len(saved)-1].Filter)
+	}
+}
+
+func TestSearchFirstIgnoresLeakedTerminalColorReport(t *testing.T) {
+	m, _, _, _ := makeTestModel()
+	u, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("11;rgb:2828/2a2a/3636")})
+	m = u.(Model)
+	if m.query != "" {
+		t.Fatalf("leaked OSC color report polluted search query: %q", m.query)
+	}
+	u, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("java")})
+	m = u.(Model)
+	if m.query != "java" {
+		t.Fatalf("expected normal typing to populate query, got %q", m.query)
 	}
 }
