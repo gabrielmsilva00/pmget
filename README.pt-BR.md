@@ -56,7 +56,7 @@ pmget --self-upgrade
 
 ## Novidades da v2
 
-- **Binário Nativo em Go (15 alvos)**: inicialização instantânea, zero dependência de `fzf`/Bash/Git Bash, binários estáticos prontos para Linux (`amd64`/`arm64`/`arm`/`386`/`riscv64` — incluindo Termux em ARM/x86), macOS (`amd64`/`arm64`), Windows (`amd64`/`arm64`/`386`), FreeBSD, OpenBSD e NetBSD — com fallback automático para compilação nativa no `install.sh`.
+- **Binário Nativo em Go (16 alvos)**: inicialização instantânea, zero dependência de `fzf`/Bash/Git Bash, binários estáticos prontos para Linux (`amd64`/`arm64`/`arm`/`386`/`riscv64`), Android/Termux (`android/arm64`, exigido pelo seccomp do Android), macOS (`amd64`/`arm64`), Windows (`amd64`/`arm64`/`386`), FreeBSD, OpenBSD e NetBSD — com fallback automático para compilação nativa no `install.sh`.
 - **TUI Search-First, Mouse Completo e Responsiva para Mobile**: sempre pronta para digitar e filtrar ao vivo sem disparos acidentais por tecla única — barra de busca dedicada, cabeçalho/abas/rodapé adaptativos para telas estreitas (Termux/mobile), hover nas linhas, pills clicáveis (`All`/`Installed`/`Upgrades`/`Pending`, `↑All`, `Sudo`, `Update`, `Info`, `Apply`, `?`), clique no badge ou duplo clique para marcar ações, botão direito para copiar, scroll do mouse e modais clicáveis.
 - **Troca Rápida de Package Manager**: detecta todos os gerenciadores suportados na máquina e permite alternar ao vivo na TUI (`Ctrl+P` ou clique em `[▾ pm]`), preservando seleções pendentes por gerenciador.
 - **Preview Dividido Responsivo**: painel lateral de metadados em terminais largos (`>= 112` colunas) ou divisão superior/inferior em telas menores, com carregamento assíncrono com debounce e cache na sessão.
@@ -128,7 +128,7 @@ pmget --self-upgrade
 ```bash
 go vet ./...
 go test -race ./...
-make cross    # Compilação cruzada para todos os 15 alvos estáticos (Linux, macOS, Windows, BSD)
+make cross    # Compilação cruzada para todos os 16 alvos estáticos (Linux, Android/Termux, macOS, Windows, BSD)
 make install  # Compila e instala em ~/.local/bin/pmget
 ```
 

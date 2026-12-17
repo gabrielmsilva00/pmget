@@ -16,18 +16,52 @@ func (m *Model) rebuildChrome() {
 	m.buildSubBar()
 }
 
-func (m *Model) buildHeaderBar() {
-	var left []uiPiece
-	add := func(list *[]uiPiece, text string, hit bool, kind hitKind, active, warn bool) {
-		idx := -1
-		if hit {
-			idx = len(m.headerHits)
-			m.headerHits = append(m.headerHits, uiHit{Kind: kind})
-		}
-		*list = append(*list, uiPiece{text: text, hitIdx: idx, kind: kind, active: active, warn: warn})
+func formatCompactCount(n int, ultra bool) string {
+	if !ultra || n < 1000 {
+		return fmt.Sprintf("%d", n)
 	}
+	if n >= 10000 {
+		return fmt.Sprintf("%dk", n/1000)
+	}
+	s := fmt.Sprintf("%.1fk", float64(n)/1000.0)
+	return strings.TrimSuffix(s, ".0k") + func() string {
+		if strings.HasSuffix(s, ".0k") {
+			return "k"
+		}
+		return ""
+	}()
+}
 
+// tailWindow returns the rightmost runes of s fitting inside maxCols, prefixed
+// with "…" when truncated, so live typing cursors always remain visible.
+func tailWindow(s string, maxCols int) string {
+	if maxCols <= 0 {
+		return ""
+	}
+	if ansi.StringWidth(s) <= maxCols {
+		return s
+	}
+	if maxCols == 1 {
+		return "…"
+	}
+	runes := []rune(s)
+	budget := maxCols - 1
+	w := 0
+	start := len(runes)
+	for start > 0 {
+		rw := ansi.StringWidth(string(runes[start-1]))
+		if w+rw > budget {
+			break
+		}
+		w += rw
+		start--
+	}
+	return "…" + string(runes[start:])
+}
+
+func (m *Model) buildHeaderBar() {
 	m.headerHits = nil
+	ultra := m.width < 52
 	compact := m.width < 88
 
 	verText := "v" + m.version
@@ -36,50 +70,71 @@ func (m *Model) buildHeaderBar() {
 		verText += " ↑" + m.remoteVersion
 	}
 
-	add(&left, " pmget ", false, 0, false, false)
+	type hdrItem struct {
+		text     string
+		hit      bool
+		kind     hitKind
+		active   bool
+		warn     bool
+		priority int // higher = kept longer when pruning narrow viewports
+		isBrand  bool
+		isVer    bool
+		isOS     bool
+	}
+
+	var leftItems []hdrItem
+	if !ultra {
+		leftItems = append(leftItems, hdrItem{text: " pmget ", priority: 3, isBrand: true})
+	} else if m.width >= 44 {
+		leftItems = append(leftItems, hdrItem{text: " pm ", priority: 2, isBrand: true})
+	} else {
+		leftItems = append(leftItems, hdrItem{text: " ", priority: 9})
+	}
 	if !compact {
-		add(&left, verText, false, 0, !verOutdated, verOutdated)
-		add(&left, "  ", false, 0, false, false)
+		leftItems = append(leftItems,
+			hdrItem{text: verText, active: !verOutdated, warn: verOutdated, priority: 2, isVer: true},
+			hdrItem{text: "  ", priority: 2},
+		)
 	}
 
 	pmLabel := "[" + m.backend.Name() + "]"
 	if len(m.allBackends) > 1 {
 		pmLabel = "[▾ " + m.backend.Name() + "]"
 	}
-	add(&left, pmLabel, true, hitPM, true, false)
-	if !compact && m.width >= 96 {
-		add(&left, "  "+m.osLabel, false, 0, false, false)
+	leftItems = append(leftItems, hdrItem{text: pmLabel, hit: true, kind: hitPM, active: true, priority: 10})
+	if !compact && m.width >= 104 && m.osLabel != "" {
+		leftItems = append(leftItems, hdrItem{text: "  " + m.osLabel, priority: 1, isOS: true})
 	}
 
-	var right []uiPiece
+	var rightItems []hdrItem
 	inst, rem, upgr := m.pendingCounts()
 	pendingTotal := inst + rem + upgr
 	if pendingTotal > 0 {
-		if compact {
-			add(&right, fmt.Sprintf(" Apply(%d) ", pendingTotal), true, hitApply, true, false)
-		} else {
-			add(&right, fmt.Sprintf(" Apply (%d) ", pendingTotal), true, hitApply, true, false)
+		label := fmt.Sprintf(" Apply (%d) ", pendingTotal)
+		if m.width < 42 {
+			label = fmt.Sprintf(" ✓%d ", pendingTotal)
+		} else if compact {
+			label = fmt.Sprintf(" Apply(%d) ", pendingTotal)
 		}
-		add(&right, " ", false, 0, false, false)
+		rightItems = append(rightItems, hdrItem{text: label, hit: true, kind: hitApply, active: true, priority: 10})
 	}
 	if m.backend.SupportsSudo() {
-		var sudoLabel string
-		if compact {
+		sudoLabel := "[Sudo: OFF]"
+		if ultra {
+			sudoLabel = "[S]"
+		} else if compact {
 			sudoLabel = "[Sudo]"
 		} else if m.sudoOn {
 			sudoLabel = "[Sudo: ON]"
-		} else {
-			sudoLabel = "[Sudo: OFF]"
 		}
-		add(&right, sudoLabel, true, hitSudo, m.sudoOn, !m.sudoOn)
-		add(&right, " ", false, 0, false, false)
+		rightItems = append(rightItems, hdrItem{text: sudoLabel, hit: true, kind: hitSudo, active: m.sudoOn, warn: !m.sudoOn, priority: 5})
 	}
+	updLabel := "[↻ Update]"
 	if compact {
-		add(&right, "[↻]", true, hitUpdate, false, false)
-	} else {
-		add(&right, "[↻ Update]", true, hitUpdate, false, false)
+		updLabel = "[↻]"
 	}
-	add(&right, " ", false, 0, false, false)
+	rightItems = append(rightItems, hdrItem{text: updLabel, hit: true, kind: hitUpdate, priority: 6})
+
 	infoLabel := "[Info]"
 	if compact {
 		infoLabel = "[i]"
@@ -89,29 +144,108 @@ func (m *Model) buildHeaderBar() {
 	} else if m.previewOpen {
 		infoLabel = "[Info ●]"
 	}
-	add(&right, infoLabel, true, hitInfo, m.previewOpen, false)
-	add(&right, " ", false, 0, false, false)
-	add(&right, "[?]", true, hitHelp, false, false)
-	add(&right, " ", false, 0, false, false)
+	rightItems = append(rightItems, hdrItem{text: infoLabel, hit: true, kind: hitInfo, active: m.previewOpen, priority: 7})
+	rightItems = append(rightItems, hdrItem{text: "[⚙]", hit: true, kind: hitSettings, active: m.modal == modalSettings, priority: 5})
+	rightItems = append(rightItems, hdrItem{text: "[?]", hit: true, kind: hitHelp, priority: 4})
+	rightItems = append(rightItems, hdrItem{text: "[×]", hit: true, kind: hitQuit, priority: 9})
 
-	lw := piecesWidth(left)
-	rw := piecesWidth(right)
+	itemSep := 1
+	calcLeftW := func() int {
+		w := 0
+		for _, it := range leftItems {
+			w += ansi.StringWidth(it.text)
+		}
+		return w
+	}
+	calcRightW := func() int {
+		if len(rightItems) == 0 {
+			return 0
+		}
+		w := 0
+		for i, it := range rightItems {
+			if i > 0 {
+				w += itemSep
+			}
+			w += ansi.StringWidth(it.text)
+		}
+		if !ultra {
+			w++ // trailing right pad on roomy screens
+		}
+		return w
+	}
+
+	// Prune lowest-priority optional items until everything fits inside m.width.
+	for calcLeftW()+1+calcRightW() > m.width {
+		bestPri := 10
+		bestSide := 0 // 1=left, 2=right
+		bestIdx := -1
+		for i, it := range leftItems {
+			if it.priority < bestPri {
+				bestPri = it.priority
+				bestSide = 1
+				bestIdx = i
+			}
+		}
+		for i, it := range rightItems {
+			if it.priority < bestPri {
+				bestPri = it.priority
+				bestSide = 2
+				bestIdx = i
+			}
+		}
+		if bestIdx < 0 {
+			break
+		}
+		if bestSide == 1 {
+			leftItems = append(leftItems[:bestIdx], leftItems[bestIdx+1:]...)
+		} else {
+			rightItems = append(rightItems[:bestIdx], rightItems[bestIdx+1:]...)
+		}
+	}
+
+	var parts []uiPiece
+	addPiece := func(text string, hit bool, kind hitKind, active, warn bool) {
+		idx := -1
+		if hit {
+			idx = len(m.headerHits)
+			m.headerHits = append(m.headerHits, uiHit{Kind: kind})
+		}
+		parts = append(parts, uiPiece{text: text, hitIdx: idx, kind: kind, active: active, warn: warn})
+	}
+
+	for _, it := range leftItems {
+		addPiece(it.text, it.hit, it.kind, it.active, it.warn)
+	}
+	lw := calcLeftW()
+	rw := calcRightW()
 	gap := m.width - lw - rw
 	if gap < 1 {
 		gap = 1
 	}
-
-	parts := make([]uiPiece, 0, len(left)+1+len(right))
-	parts = append(parts, left...)
-	parts = append(parts, uiPiece{text: strings.Repeat(" ", gap), hitIdx: -1})
-	parts = append(parts, right...)
+	addPiece(strings.Repeat(" ", gap), false, 0, false, false)
+	for i, it := range rightItems {
+		if i > 0 {
+			addPiece(" ", false, 0, false, false)
+		}
+		addPiece(it.text, it.hit, it.kind, it.active, it.warn)
+	}
+	if !ultra {
+		addPiece(" ", false, 0, false, false)
+	}
 
 	x := 0
 	for i := range parts {
 		w := ansi.StringWidth(parts[i].text)
 		if parts[i].hitIdx >= 0 {
-			m.headerHits[parts[i].hitIdx].StartX = x
-			m.headerHits[parts[i].hitIdx].EndX = x + w
+			startX := x
+			endX := minInt(m.width, x+w)
+			if startX < m.width && endX > startX {
+				m.headerHits[parts[i].hitIdx].StartX = startX
+				m.headerHits[parts[i].hitIdx].EndX = endX
+			} else {
+				m.headerHits[parts[i].hitIdx].StartX = -1
+				m.headerHits[parts[i].hitIdx].EndX = -1
+			}
 		}
 		x += w
 	}
@@ -130,28 +264,71 @@ func (m *Model) buildSearchBar() {
 		parts = append(parts, uiPiece{text: text, hitIdx: idx, kind: kind, active: active, warn: warn})
 	}
 
-	add(" ", false, 0, false, false)
-	if m.query != "" {
-		add("> "+m.query+"█", true, hitSearchBox, true, false)
-		add(" ", false, 0, false, false)
-		add("[×]", true, hitClearSearch, false, true)
-	} else {
-		add("> Type to search packages...█", true, hitSearchBox, false, false)
+	hasRemote := m.backend.SupportsRemoteSearch() && strings.TrimSpace(m.query) != ""
+	remoteLabel := "[Remote ^S]"
+	if m.width < 56 {
+		remoteLabel = "[Rem]"
 	}
-	if m.backend.SupportsRemoteSearch() && strings.TrimSpace(m.query) != "" {
-		add(" ", false, 0, false, false)
-		label := "[Remote ^S]"
-		if m.remoteSearching {
-			label = "[" + spinnerFrames[m.spinnerIdx] + " Remote]"
+	if m.remoteSearching {
+		if m.width < 56 {
+			remoteLabel = "[" + spinnerFrames[m.spinnerIdx] + "]"
+		} else {
+			remoteLabel = "[" + spinnerFrames[m.spinnerIdx] + " Remote]"
 		}
-		add(label, true, hitRemoteSearch, m.remoteSearching, false)
 	}
 
 	countText := fmt.Sprintf(" %d shown ", len(m.filtered))
-	used := piecesWidth(parts)
+	if m.width < 54 {
+		countText = fmt.Sprintf(" %s ", formatCompactCount(len(m.filtered), true))
+	}
 	cw := ansi.StringWidth(countText)
-	if used+cw < m.width {
-		add(strings.Repeat(" ", m.width-used-cw), false, 0, false, false)
+
+	typingActive := m.searchFirst || m.searchFocused
+	cursorStr := ""
+	if typingActive {
+		cursorStr = "█"
+	}
+
+	add(" ", false, 0, false, false)
+	if m.query != "" {
+		reserved := 1 + 4 // leading space + " [×]"
+		if hasRemote {
+			reserved += 1 + ansi.StringWidth(remoteLabel)
+		}
+		availQ := maxInt(4, m.width-reserved-2-ansi.StringWidth(cursorStr))
+		visQ := tailWindow(m.query, availQ)
+		add("> "+visQ+cursorStr, true, hitSearchBox, true, false)
+		add(" ", false, 0, false, false)
+		add("[×]", true, hitClearSearch, false, true)
+	} else {
+		var ph string
+		if !typingActive {
+			if m.width < 42 {
+				ph = "> / Search…"
+			} else {
+				ph = "> Press / or tap to search…"
+			}
+		} else {
+			ph = "> Type to search packages...█"
+			if m.width < 42 {
+				ph = "> Search...█"
+			} else if m.width < 58 {
+				ph = "> Type to search...█"
+			}
+		}
+		ph = truncatePlain(ph, maxInt(6, m.width-2))
+		add(ph, true, hitSearchBox, false, false)
+	}
+	if hasRemote {
+		add(" ", false, 0, false, false)
+		add(remoteLabel, true, hitRemoteSearch, m.remoteSearching, false)
+	}
+
+	used := piecesWidth(parts)
+	if used+cw <= m.width {
+		if m.width-used-cw > 0 {
+			add(strings.Repeat(" ", m.width-used-cw), false, 0, false, false)
+		}
 		add(countText, false, 0, false, false)
 	}
 
@@ -159,8 +336,15 @@ func (m *Model) buildSearchBar() {
 	for i := range parts {
 		w := ansi.StringWidth(parts[i].text)
 		if parts[i].hitIdx >= 0 {
-			m.searchHits[parts[i].hitIdx].StartX = x
-			m.searchHits[parts[i].hitIdx].EndX = x + w
+			startX := x
+			endX := minInt(m.width, x+w)
+			if startX < m.width && endX > startX {
+				m.searchHits[parts[i].hitIdx].StartX = startX
+				m.searchHits[parts[i].hitIdx].EndX = endX
+			} else {
+				m.searchHits[parts[i].hitIdx].StartX = -1
+				m.searchHits[parts[i].hitIdx].EndX = -1
+			}
 		}
 		x += w
 	}
@@ -181,18 +365,43 @@ func (m *Model) buildSubBar() {
 
 	inst, rem, upgr := m.pendingCounts()
 	pendingTotal := inst + rem + upgr
-	compact := m.width < 66
+	ultra := m.width < 50
+	compact := m.width < 72
+	tiny := m.width < 34
 
-	add(" ", false, 0, false, false)
-	add(fmt.Sprintf("[All %d]", len(m.items)), true, hitFilterAll, m.filterMode == search.FilterAll, false)
-	add(" ", false, 0, false, false)
-	if compact {
+	if !tiny {
+		add(" ", false, 0, false, false)
+	}
+	sep := " "
+	if tiny {
+		sep = ""
+	}
+	switch {
+	case ultra:
+		add(fmt.Sprintf("[A %s]", formatCompactCount(len(m.items), true)), true, hitFilterAll, m.filterMode == search.FilterAll, false)
+		if sep != "" {
+			add(sep, false, 0, false, false)
+		}
+		add(fmt.Sprintf("[I %s]", formatCompactCount(len(m.installedMap), true)), true, hitFilterInstalled, m.filterMode == search.FilterInstalled, false)
+		if sep != "" {
+			add(sep, false, 0, false, false)
+		}
+		add(fmt.Sprintf("[U %s]", formatCompactCount(len(m.upgradeMap), true)), true, hitFilterUpgradeable, m.filterMode == search.FilterUpgradeable, len(m.upgradeMap) > 0)
+		if sep != "" {
+			add(sep, false, 0, false, false)
+		}
+		add(fmt.Sprintf("[P %s]", formatCompactCount(pendingTotal, true)), true, hitFilterPending, m.filterMode == search.FilterPending, pendingTotal > 0)
+	case compact:
+		add(fmt.Sprintf("[All %d]", len(m.items)), true, hitFilterAll, m.filterMode == search.FilterAll, false)
+		add(" ", false, 0, false, false)
 		add(fmt.Sprintf("[Inst %d]", len(m.installedMap)), true, hitFilterInstalled, m.filterMode == search.FilterInstalled, false)
 		add(" ", false, 0, false, false)
 		add(fmt.Sprintf("[Upgr %d]", len(m.upgradeMap)), true, hitFilterUpgradeable, m.filterMode == search.FilterUpgradeable, len(m.upgradeMap) > 0)
 		add(" ", false, 0, false, false)
 		add(fmt.Sprintf("[Pend %d]", pendingTotal), true, hitFilterPending, m.filterMode == search.FilterPending, pendingTotal > 0)
-	} else {
+	default:
+		add(fmt.Sprintf("[All %d]", len(m.items)), true, hitFilterAll, m.filterMode == search.FilterAll, false)
+		add(" ", false, 0, false, false)
 		add(fmt.Sprintf("[Installed %d]", len(m.installedMap)), true, hitFilterInstalled, m.filterMode == search.FilterInstalled, false)
 		add(" ", false, 0, false, false)
 		add(fmt.Sprintf("[Upgrades %d]", len(m.upgradeMap)), true, hitFilterUpgradeable, m.filterMode == search.FilterUpgradeable, len(m.upgradeMap) > 0)
@@ -202,12 +411,14 @@ func (m *Model) buildSubBar() {
 
 	if len(m.upgradeMap) > 0 {
 		upgrBtn := "[↑ All Upgrades]"
-		if compact {
+		if ultra {
+			upgrBtn = "[↑]"
+		} else if compact {
 			upgrBtn = "[↑All]"
 		}
 		used := piecesWidth(parts)
 		bw := ansi.StringWidth(upgrBtn) + 1
-		if used+bw < m.width {
+		if used+1+bw <= m.width {
 			add(strings.Repeat(" ", m.width-used-bw), false, 0, false, false)
 			add(upgrBtn, true, hitUpgradeAll, false, true)
 			add(" ", false, 0, false, false)
@@ -218,8 +429,15 @@ func (m *Model) buildSubBar() {
 	for i := range parts {
 		w := ansi.StringWidth(parts[i].text)
 		if parts[i].hitIdx >= 0 {
-			m.subHits[parts[i].hitIdx].StartX = x
-			m.subHits[parts[i].hitIdx].EndX = x + w
+			startX := x
+			endX := minInt(m.width, x+w)
+			if startX < m.width && endX > startX {
+				m.subHits[parts[i].hitIdx].StartX = startX
+				m.subHits[parts[i].hitIdx].EndX = endX
+			} else {
+				m.subHits[parts[i].hitIdx].StartX = -1
+				m.subHits[parts[i].hitIdx].EndX = -1
+			}
 		}
 		x += w
 	}
@@ -276,11 +494,11 @@ func (m Model) renderHeaderBar() string {
 	for i, p := range m.headerParts {
 		if p.hitIdx < 0 {
 			switch {
-			case i == 0:
+			case i == 0 && strings.TrimSpace(p.text) != "":
 				b.WriteString(styleBrand.Render(p.text))
 			case i == 1 && p.warn:
 				b.WriteString(styleVersionOutdate.Render(p.text))
-			case i == 1:
+			case i == 1 && strings.HasPrefix(p.text, "v"):
 				b.WriteString(styleVersionOk.Render(p.text))
 			case strings.Contains(p.text, m.osLabel) && m.osLabel != "":
 				b.WriteString(styleOSLabel.Render(p.text))
@@ -311,6 +529,12 @@ func (m Model) renderHeaderBar() string {
 				b.WriteString(stylePillSudoOn.Render(p.text))
 			} else {
 				b.WriteString(stylePillSudoOff.Render(p.text))
+			}
+		case hitQuit:
+			if isHover {
+				b.WriteString(styleToastError.Render(p.text))
+			} else {
+				b.WriteString(stylePill.Render(p.text))
 			}
 		default:
 			if isHover {
@@ -383,7 +607,7 @@ func (m Model) renderSubBar() string {
 
 func (m Model) renderBody() []string {
 	listLines := m.renderList(m.listWidth(), m.listHeight())
-	if !m.previewOpen {
+	if !m.previewEffectiveOpen() {
 		return listLines
 	}
 
@@ -454,24 +678,32 @@ func (m Model) renderList(width, height int) []string {
 	}
 
 	// Dynamic column widths based on available list width (mobile-friendly).
+	// Row prefix is gutter(2) + badge(3) + space(1) = 6 cols.
 	var nameW, verW int
-	var showDesc bool
+	var showVer, showDesc bool
 	switch {
+	case width < 36:
+		nameW = maxInt(8, width-6)
+		showVer = false
+		showDesc = false
 	case width < 58:
-		nameW = maxInt(14, width*54/100)
-		verW = maxInt(10, width-nameW-9)
+		verW = minInt(12, maxInt(7, (width-8)*34/100))
+		nameW = maxInt(10, width-8-verW)
+		showVer = verW >= 6
 		showDesc = false
 	case width < 82:
 		nameW = maxInt(16, width*36/100)
 		verW = maxInt(14, width*26/100)
+		showVer = true
 		showDesc = true
 	default:
 		nameW = minInt(32, maxInt(16, width*30/100))
 		verW = minInt(24, maxInt(14, width*22/100))
+		showVer = true
 		showDesc = true
 	}
-	descW := width - (2 + 4 + nameW + 2 + verW + 2)
-	if descW < 8 {
+	descW := width - (6 + nameW + 2 + verW + 2)
+	if !showVer || descW < 8 {
 		showDesc = false
 	}
 
@@ -500,9 +732,10 @@ func (m Model) renderList(width, height int) []string {
 			nameStr = stylePkgName.Render(nameStr)
 		}
 
-		verStr := renderVersionCol(it, verW)
-
-		row := gutter + badge + " " + nameStr + "  " + verStr
+		row := gutter + badge + " " + nameStr
+		if showVer {
+			row += "  " + renderVersionCol(it, verW)
+		}
 		if showDesc {
 			desc := truncatePlain(it.Pkg.Description, descW)
 			row += "  " + styleDesc.Render(desc)
@@ -556,21 +789,87 @@ func renderVersionCol(it *search.Item, width int) string {
 	return styleVerAvail.Render(padPlain(it.Pkg.Version, width))
 }
 
-func (m Model) renderPreview(width, height int) []string {
-	lines := make([]string, height)
+func (m Model) previewOrigin() (x, y int) {
+	if m.isSideSplit() {
+		return m.listWidth() + 1, m.headerRows()
+	}
+	return 0, m.headerRows() + m.listHeight() + 1
+}
+
+// computePreviewHeader builds the preview pane title bar with clickable touch
+// controls ([▲] [▼] when scrollable, and [×] close) in exact screen X coords.
+func (m Model) computePreviewHeader(width, height int) (string, []uiHit) {
+	originX, _ := m.previewOrigin()
 	title := " Package Info"
 	if m.previewPkg != "" {
 		title = " " + m.previewPkg
 	}
-	scrollInfo := ""
 	contentH := maxInt(1, height-1)
-	if len(m.previewLines) > contentH {
-		end := minInt(len(m.previewLines), m.previewScroll+contentH)
-		scrollInfo = fmt.Sprintf("L%d-%d/%d ", m.previewScroll+1, end, len(m.previewLines))
+	scrollable := len(m.previewLines) > contentH
+
+	var rightParts []uiPiece
+	var hits []uiHit
+	addR := func(text string, hit bool, kind hitKind) {
+		idx := -1
+		if hit {
+			idx = len(hits)
+			hits = append(hits, uiHit{Kind: kind})
+		}
+		rightParts = append(rightParts, uiPiece{text: text, hitIdx: idx, kind: kind})
 	}
-	titleLeft := stylePreviewTitle.Render(truncatePlain(title, maxInt(4, width-ansi.StringWidth(scrollInfo)-1)))
-	gap := maxInt(1, width-ansi.StringWidth(titleLeft)-ansi.StringWidth(scrollInfo))
-	lines[0] = renderHighlightedLine(titleLeft+strings.Repeat(" ", gap)+styleFooterMeta.Render(scrollInfo), width, subBarBgSeq)
+
+	if scrollable {
+		if width >= 44 {
+			end := minInt(len(m.previewLines), m.previewScroll+contentH)
+			addR(fmt.Sprintf("L%d-%d/%d ", m.previewScroll+1, end, len(m.previewLines)), false, 0)
+		}
+		addR("[▲]", true, hitPreviewUp)
+		addR(" ", false, 0)
+		addR("[▼]", true, hitPreviewDown)
+		addR(" ", false, 0)
+	}
+	addR("[×]", true, hitPreviewClose)
+	addR(" ", false, 0)
+
+	rightW := piecesWidth(rightParts)
+	titleAvail := maxInt(4, width-rightW-1)
+	titlePlain := truncatePlain(title, titleAvail)
+	titleW := ansi.StringWidth(titlePlain)
+	gap := maxInt(1, width-titleW-rightW)
+
+	// Assign screen X coordinates for right-side preview hits.
+	x := originX + titleW + gap
+	for _, p := range rightParts {
+		pw := ansi.StringWidth(p.text)
+		if p.hitIdx >= 0 {
+			hits[p.hitIdx].StartX = x
+			hits[p.hitIdx].EndX = minInt(originX+width, x+pw)
+		}
+		x += pw
+	}
+
+	var rb strings.Builder
+	for _, p := range rightParts {
+		if p.hitIdx < 0 {
+			rb.WriteString(styleFooterMeta.Render(p.text))
+			continue
+		}
+		if p.hitIdx == m.hoverPrev {
+			rb.WriteString(stylePillHover.Render(p.text))
+		} else if p.kind == hitPreviewClose {
+			rb.WriteString(stylePill.Render(p.text))
+		} else {
+			rb.WriteString(stylePillActive.Render(p.text))
+		}
+	}
+	line := renderHighlightedLine(stylePreviewTitle.Render(titlePlain)+strings.Repeat(" ", gap)+rb.String(), width, subBarBgSeq)
+	return line, hits
+}
+
+func (m Model) renderPreview(width, height int) []string {
+	lines := make([]string, height)
+	contentH := maxInt(1, height-1)
+	lines[0], _ = m.computePreviewHeader(width, height)
 
 	if m.previewLoading {
 		msg := fmt.Sprintf(" %s Fetching metadata...", styleJobRunning.Render(spinnerFrames[m.spinnerIdx]))
@@ -612,6 +911,114 @@ func formatPreviewLine(line string) string {
 	return stylePreviewVal.Render(trimmed)
 }
 
+type footerActionItem struct {
+	key    string
+	label  string
+	pill   string
+	kind   hitKind
+	active bool
+	warn   bool
+}
+
+// computeFooterBar builds the clickable bottom action/hint bar and its exact X hit bounds.
+func (m Model) computeFooterBar() (string, []uiHit) {
+	inst, rem, upgr := m.pendingCounts()
+	pendingTotal := inst + rem + upgr
+
+	items := make([]footerActionItem, 0, 10)
+	if m.backend.SupportsRemoteSearch() && strings.TrimSpace(m.query) != "" {
+		items = append(items, footerActionItem{key: "^S", label: "Remote", pill: "[Rem]", kind: hitRemoteSearch, active: m.remoteSearching})
+	}
+	if !m.searchFirst {
+		items = append(items,
+			footerActionItem{key: "/", label: "Search", pill: "[/]", kind: hitSearchBox, active: m.searchFocused},
+			footerActionItem{key: "󱁐/󰍽²", label: "Stage", pill: "[Stage]", kind: hitFooterStage},
+			footerActionItem{key: "⏎", label: "Apply", pill: "[Apply]", kind: hitApply, active: pendingTotal > 0},
+			footerActionItem{key: "u", label: "UpgrAll", pill: "[↑All]", kind: hitUpgradeAll, warn: len(m.upgradeMap) > 0},
+			footerActionItem{key: "i", label: "Info", pill: "[Info]", kind: hitInfo, active: m.previewOpen},
+			footerActionItem{key: "m", label: "PM", pill: "[PM]", kind: hitPM},
+			footerActionItem{key: ",", label: "Settings", pill: "[⚙]", kind: hitSettings},
+			footerActionItem{key: "q", label: "Quit", pill: "[Quit]", kind: hitQuit},
+		)
+	} else {
+		items = append(items,
+			footerActionItem{key: "󱁐/󰍽²", label: "Stage", pill: "[Stage]", kind: hitFooterStage},
+			footerActionItem{key: "⏎", label: "Apply", pill: "[Apply]", kind: hitApply, active: pendingTotal > 0},
+		)
+		if pendingTotal > 0 {
+			items = append(items, footerActionItem{key: "^X", label: "Clear", pill: "[Clr]", kind: hitFooterClear, warn: true})
+		}
+		if len(m.upgradeMap) > 0 {
+			items = append(items, footerActionItem{key: "^U", label: "UpgrAll", pill: "[↑All]", kind: hitUpgradeAll, warn: true})
+		} else {
+			items = append(items, footerActionItem{key: "^U", label: "UpgrAll", pill: "[↑All]", kind: hitUpgradeAll})
+		}
+		items = append(items,
+			footerActionItem{key: "^V", label: "Info", pill: "[Info]", kind: hitInfo, active: m.previewOpen},
+			footerActionItem{key: "^P", label: "PM", pill: "[PM]", kind: hitPM},
+			footerActionItem{key: "^R", label: "Refresh", pill: "[↻Ref]", kind: hitFooterRefresh},
+			footerActionItem{key: "^Y", label: "Copy", pill: "[Copy]", kind: hitFooterCopy},
+			footerActionItem{key: "^,", label: "Settings", pill: "[⚙]", kind: hitSettings},
+			footerActionItem{key: "Esc", label: "Clear/Quit", pill: "[Quit]", kind: hitQuit},
+		)
+	}
+
+	// Narrow/mobile screens use compact tappable pills; desktop/tablet uses clickable shortcut hints.
+	touchPills := m.width < 60
+	sep := "  "
+	if touchPills {
+		sep = " "
+	}
+
+	var b strings.Builder
+	var hits []uiHit
+	b.WriteByte(' ')
+	x := 1
+
+	for _, it := range items {
+		var plainW int
+		if touchPills {
+			plainW = ansi.StringWidth(it.pill)
+		} else {
+			plainW = ansi.StringWidth(it.key) + 1 + ansi.StringWidth(it.label)
+		}
+		sepW := 0
+		if len(hits) > 0 {
+			sepW = len(sep)
+		}
+		if x+sepW+plainW > m.width {
+			break
+		}
+		if sepW > 0 {
+			b.WriteString(sep)
+			x += sepW
+		}
+		idx := len(hits)
+		hits = append(hits, uiHit{Kind: it.kind, StartX: x, EndX: x + plainW})
+		isHover := idx == m.hoverFooter
+		if touchPills {
+			switch {
+			case isHover:
+				b.WriteString(stylePillHover.Render(it.pill))
+			case it.active:
+				b.WriteString(stylePillActive.Render(it.pill))
+			case it.warn:
+				b.WriteString(stylePillWarn.Render(it.pill))
+			default:
+				b.WriteString(stylePill.Render(it.pill))
+			}
+		} else {
+			if isHover {
+				b.WriteString(stylePillHover.Render(it.key + " " + it.label))
+			} else {
+				b.WriteString(hintItem(it.key, it.label))
+			}
+		}
+		x += plainW
+	}
+	return renderHighlightedLine(b.String(), m.width, headerBgSeq), hits
+}
+
 func (m Model) renderFooter() string {
 	var line1 string
 	if m.toastText != "" {
@@ -624,21 +1031,41 @@ func (m Model) renderFooter() string {
 		line1 = styleToastError.Render(" ✗ " + truncatePlain(m.loadErr, maxInt(1, m.width-3)))
 	} else {
 		inst, rem, upgr := m.pendingCounts()
-		counts := fmt.Sprintf("  %s %d  %s %d  %s %d  %s %d",
-			styleBadgeInstall.Render("[+]"), inst,
-			styleBadgeRemove.Render("[-]"), rem,
-			styleBadgeUpgrade.Render("[↑]"), upgr,
-			styleBadgeUpgr.Render("[^]"), len(m.upgradeMap),
-		)
+		var counts string
+		if m.width >= 58 {
+			counts = fmt.Sprintf("  %s %d  %s %d  %s %d  %s %d",
+				styleBadgeInstall.Render("[+]"), inst,
+				styleBadgeRemove.Render("[-]"), rem,
+				styleBadgeUpgrade.Render("[↑]"), upgr,
+				styleBadgeUpgr.Render("[^]"), len(m.upgradeMap),
+			)
+		} else {
+			counts = fmt.Sprintf(" %s%d %s%d %s%d",
+				styleBadgeInstall.Render("+"), inst,
+				styleBadgeRemove.Render("-"), rem,
+				styleBadgeUpgrade.Render("↑"), upgr,
+			)
+		}
 		left := " " + styleFooterMeta.Render(m.backend.Name())
 		if it := m.selectedItem(); it != nil {
-			status := "available"
-			if it.IsUpgr {
-				status = fmt.Sprintf("upgrade %s → %s", it.Installed, it.UpgradeTo)
-			} else if it.IsInst {
-				status = "installed " + it.Installed
+			status := "avail"
+			if m.width >= 58 {
+				status = "available"
 			}
-			left = " " + styleFooterPath.Render(it.Pkg.ID) + styleFooterMeta.Render("  ["+status+"]")
+			if it.IsUpgr {
+				if m.width >= 58 {
+					status = fmt.Sprintf("upgrade %s → %s", it.Installed, it.UpgradeTo)
+				} else {
+					status = "↑" + it.UpgradeTo
+				}
+			} else if it.IsInst {
+				if m.width >= 58 {
+					status = "installed " + it.Installed
+				} else {
+					status = it.Installed
+				}
+			}
+			left = " " + styleFooterPath.Render(it.Pkg.ID) + styleFooterMeta.Render(" ["+status+"]")
 		}
 		cw := ansi.StringWidth(counts)
 		avail := m.width - cw - 1
@@ -651,34 +1078,10 @@ func (m Model) renderFooter() string {
 	}
 	line1 = padLine(line1, m.width)
 
-	allHints := []string{
-		hintItem("Type", "Search"),
-		hintItem("󱁐/󰍽²", "Stage"),
-		hintItem("⏎", "Apply"),
-		hintItem("^U", "UpgrAll"),
-		hintItem("^V", "Info"),
-		hintItem("^P", "PM"),
-		hintItem("^R", "Refresh"),
-		hintItem("Esc", "Clear/Quit"),
+	if m.footerRows() < 2 {
+		return line1
 	}
-	if m.backend.SupportsRemoteSearch() && strings.TrimSpace(m.query) != "" {
-		allHints = append([]string{hintItem("^S", "Remote")}, allHints...)
-	}
-	// Fit whole hint items cleanly without ever truncating mid-word on narrow/mobile screens.
-	var shown []string
-	usedW := 1
-	for _, h := range allHints {
-		w := ansi.StringWidth(h)
-		sep := 0
-		if len(shown) > 0 {
-			sep = 2
-		}
-		if usedW+sep+w > m.width {
-			break
-		}
-		shown = append(shown, h)
-		usedW += sep + w
-	}
-	line2 := renderHighlightedLine(" "+strings.Join(shown, "  "), m.width, headerBgSeq)
+
+	line2, _ := m.computeFooterBar()
 	return line1 + "\n" + line2
 }

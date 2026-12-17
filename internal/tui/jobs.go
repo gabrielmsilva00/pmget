@@ -388,36 +388,79 @@ func (m Model) StopJobs() {
 	}
 }
 
+func (m Model) maxJobsVisible() int {
+	avail := m.height - m.headerRows() - m.footerRows() - 1
+	if avail <= 0 {
+		return 0
+	}
+	capJobs := maxVisibleJobs
+	if m.height < 16 {
+		capJobs = 1
+	} else if m.height < 20 {
+		capJobs = 2
+	}
+	if capJobs > avail {
+		capJobs = avail
+	}
+	if len(m.jobs) > capJobs && capJobs == avail && avail > 1 {
+		capJobs = avail - 1
+	}
+	return capJobs
+}
+
 func (m *Model) scrollJobs(delta int) {
-	maxOff := maxInt(0, len(m.jobs)-maxVisibleJobs)
+	capJobs := m.maxJobsVisible()
+	if capJobs <= 0 {
+		m.jobOffset = 0
+		return
+	}
+	maxOff := maxInt(0, len(m.jobs)-capJobs)
 	m.jobOffset = minInt(maxOff, maxInt(0, m.jobOffset+delta))
 }
 
 func (m Model) visibleJobCount() int {
-	return minInt(maxVisibleJobs, maxInt(0, len(m.jobs)-m.jobOffset))
+	capJobs := m.maxJobsVisible()
+	if capJobs <= 0 || len(m.jobs) == 0 {
+		return 0
+	}
+	off := minInt(m.jobOffset, maxInt(0, len(m.jobs)-1))
+	return minInt(capJobs, maxInt(0, len(m.jobs)-off))
 }
 
 func (m Model) jobPanelLines() int {
-	n := m.visibleJobCount()
-	if len(m.jobs) > maxVisibleJobs {
+	vis := m.visibleJobCount()
+	if vis == 0 {
+		return 0
+	}
+	n := vis
+	avail := m.height - m.headerRows() - m.footerRows() - 1
+	if len(m.jobs) > vis && n < avail {
 		n++
 	}
 	return n
 }
 
+func (m Model) jobActionStartX() int {
+	return maxInt(0, m.width-4) // trailing " [×]" / " [■]" pill (3 cols + 1 right margin)
+}
+
 func (m Model) renderJobPanel() []string {
 	var lines []string
 	vis := m.visibleJobCount()
+	if vis == 0 {
+		return nil
+	}
+	off := minInt(m.jobOffset, maxInt(0, len(m.jobs)-vis))
 	for i := 0; i < vis; i++ {
-		line := m.renderJobLine(m.jobs[m.jobOffset+i])
+		line := m.renderJobLine(m.jobs[off+i])
 		if m.hoverJobLine == i {
 			lines = append(lines, renderHighlightedLine(line, m.width, hoverBgSeq))
 		} else {
 			lines = append(lines, renderHighlightedLine(line, m.width, subBarBgSeq))
 		}
 	}
-	if len(m.jobs) > maxVisibleJobs {
-		more := fmt.Sprintf("··· Jobs %d–%d of %d · Wheel/click for more", m.jobOffset+1, m.jobOffset+vis, len(m.jobs))
+	if m.jobPanelLines() > vis {
+		more := fmt.Sprintf("··· Jobs %d–%d/%d · Tap/wheel", off+1, off+vis, len(m.jobs))
 		lines = append(lines, renderHighlightedLine(styleMuted.Render(more), m.width, subBarBgSeq))
 	}
 	return lines
@@ -425,10 +468,12 @@ func (m Model) renderJobPanel() []string {
 
 func (m Model) renderJobLine(j *job) string {
 	var status, meta string
+	actionBtn := styleFooterMeta.Render("[×]")
 	switch {
 	case !j.done:
 		status = styleJobRunning.Render(spinnerFrames[m.spinnerIdx])
 		meta = m.nowFn().Sub(j.started).Round(time.Second).String()
+		actionBtn = styleToastError.Render("[■]")
 	case j.exitCode == 0:
 		status = styleToastSuccess.Render("✓")
 		meta = j.ended.Sub(j.started).Round(time.Second).String()
@@ -439,9 +484,15 @@ func (m Model) renderJobLine(j *job) string {
 		status = styleToastError.Render("✗")
 		meta = fmt.Sprintf("exit %d", j.exitCode)
 	}
-	line := " " + status + " " + styleFooterPath.Render(j.label) + styleFooterMeta.Render("  "+j.pmName+" · "+meta)
-	if j.last != "" {
-		line += styleFooterMeta.Render("  │ ") + styleDesc.Render(j.last)
+	left := " " + status + " " + styleFooterPath.Render(j.label) + styleFooterMeta.Render("  "+j.pmName+" · "+meta)
+	if j.last != "" && m.width >= 50 {
+		left += styleFooterMeta.Render("  │ ") + styleDesc.Render(j.last)
 	}
-	return line
+	if m.width < 22 {
+		return left
+	}
+	right := " " + actionBtn + " "
+	rightW := ansi.StringWidth(right)
+	avail := maxInt(1, m.width-rightW)
+	return padLine(left, avail) + right
 }

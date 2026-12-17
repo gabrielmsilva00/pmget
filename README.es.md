@@ -56,7 +56,7 @@ pmget --self-upgrade
 
 ## Novedades de la v2
 
-- **Binario Nativo en Go (15 destinos)**: inicio instantáneo, sin dependencias de `fzf`/Bash/Git Bash, binarios estáticos listos para Linux (`amd64`/`arm64`/`arm`/`386`/`riscv64` — incluido Termux en ARM/x86), macOS (`amd64`/`arm64`), Windows (`amd64`/`arm64`/`386`), FreeBSD, OpenBSD y NetBSD — con compilación nativa automática de respaldo en `install.sh`.
+- **Binario Nativo en Go (16 destinos)**: inicio instantáneo, sin dependencias de `fzf`/Bash/Git Bash, binarios estáticos listos para Linux (`amd64`/`arm64`/`arm`/`386`/`riscv64`), Android/Termux (`android/arm64`, requerido por seccomp en Android), macOS (`amd64`/`arm64`), Windows (`amd64`/`arm64`/`386`), FreeBSD, OpenBSD y NetBSD — con compilación nativa automática de respaldo en `install.sh`.
 - **TUI Search-First, Ratón Completo y Adaptada a Móvil**: siempre lista para escribir y filtrar en vivo sin disparos accidentales por tecla suelta — barra de búsqueda dedicada, cabecera/pestañas/pie adaptativos para pantallas estrechas (Termux/móvil), resaltado al pasar el cursor, botones clicables (`All`/`Installed`/`Upgrades`/`Pending`, `↑All`, `Sudo`, `Update`, `Info`, `Apply`, `?`), clic en la insignia o doble clic para marcar acciones, clic derecho para copiar, rueda del ratón y modales clicables.
 - **Cambio Rápido de Gestor de Paquetes**: detecta todos los gestores compatibles instalados y permite cambiar en vivo dentro de la TUI (`Ctrl+P` o clic en `[▾ pm]`), conservando selecciones pendientes por gestor.
 - **Vista Previa Dividida Adaptativa**: panel lateral de metadatos en terminales anchas (`>= 112` columnas) o división superior/inferior en pantallas estrechas, con carga asíncrona con debounce y caché por sesión.
@@ -128,7 +128,7 @@ pmget --self-upgrade
 ```bash
 go vet ./...
 go test -race ./...
-make cross    # Compilación cruzada para los 15 destinos estáticos (Linux, macOS, Windows, BSD)
+make cross    # Compilación cruzada para los 16 destinos estáticos (Linux, Android/Termux, macOS, Windows, BSD)
 make install  # Compila e instala en ~/.local/bin/pmget
 ```
 

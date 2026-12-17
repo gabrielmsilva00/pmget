@@ -36,6 +36,7 @@ type Options struct {
 	InitialFilter search.FilterMode
 	InitialSudo   bool
 	InitialAuth   pm.AuthPreference
+	SearchFirst   *bool  // default true: type anywhere to filter live
 	PreviewClosed bool   // start with the info pane hidden
 	SavedPM       string // persisted default PM (preserved across one-off --pm overrides)
 	ForceRefresh  bool
@@ -52,6 +53,7 @@ const (
 	modalPMSwitch
 	modalLog
 	modalHelp
+	modalSettings
 )
 
 type hitKind int
@@ -71,6 +73,24 @@ const (
 	hitSearchBox
 	hitClearSearch
 	hitRemoteSearch
+	hitSettings
+	hitQuit
+	hitPreviewClose
+	hitPreviewUp
+	hitPreviewDown
+	hitFooterStage
+	hitFooterCopy
+	hitFooterRefresh
+	hitFooterClear
+)
+
+type dragRegion int
+
+const (
+	dragNone dragRegion = iota
+	dragList
+	dragPreview
+	dragModal
 )
 
 type uiHit struct {
@@ -145,10 +165,12 @@ type Model struct {
 	// Pending selections preserved per package manager name.
 	pendingByPM map[string]map[string]search.State
 
-	filterMode   search.FilterMode
-	query        string
-	sudoOn       bool
-	forceRefresh bool
+	filterMode    search.FilterMode
+	query         string
+	searchFirst   bool
+	searchFocused bool
+	sudoOn        bool
+	forceRefresh  bool
 
 	loading         bool
 	loadErr         string
@@ -163,6 +185,14 @@ type Model struct {
 	hoverHit    int // index into headerHits (row 0)
 	hoverSearch int // index into searchHits (row 1)
 	hoverSub    int // index into subHits (row 2)
+	hoverFooter int // index into footer action hits (last row)
+	hoverPrev   int // index into preview header hits
+
+	dragKind   dragRegion
+	dragStartX int
+	dragStartY int
+	dragLastY  int
+	dragMoved  bool
 
 	width  int
 	height int
@@ -187,6 +217,8 @@ type Model struct {
 	lastClickID   string
 
 	modal         modalKind
+	modalScroll   int
+	settingsIdx   int
 	hoverModalRow int
 	hoverModalBtn int
 	pmSwitchIdx   int
@@ -234,6 +266,11 @@ func NewModel(opts Options) Model {
 		sudoOn = true
 	}
 
+	sf := true
+	if opts.SearchFirst != nil {
+		sf = *opts.SearchFirst
+	}
+
 	m := Model{
 		version:       opts.Version,
 		osLabel:       osLabel,
@@ -245,6 +282,7 @@ func NewModel(opts Options) Model {
 		upgradeMap:    make(map[string]string),
 		pendingByPM:   make(map[string]map[string]search.State),
 		filterMode:    opts.InitialFilter,
+		searchFirst:   sf,
 		sudoOn:        sudoOn,
 		sudoPref:      opts.InitialSudo,
 		pmPref:        opts.SavedPM,
@@ -256,6 +294,8 @@ func NewModel(opts Options) Model {
 		hoverHit:      -1,
 		hoverSearch:   -1,
 		hoverSub:      -1,
+		hoverFooter:   -1,
+		hoverPrev:     -1,
 		hoverJobLine:  -1,
 		hoverModalRow: -1,
 		hoverModalBtn: -1,
@@ -285,11 +325,12 @@ func (m *Model) persistPrefs() {
 		filter = search.FilterAll // staged selections are session-only
 	}
 	_ = m.savePrefs(config.Prefs{
-		PM:     m.pmPref,
-		Sudo:   m.sudoPref,
-		Info:   m.previewOpen,
-		Filter: strings.ToLower(filter.Label()),
-		Auth:   m.authPref.Label(),
+		PM:          m.pmPref,
+		Sudo:        m.sudoPref,
+		Info:        m.previewOpen,
+		Filter:      strings.ToLower(filter.Label()),
+		Auth:        m.authPref.Label(),
+		SearchFirst: m.searchFirst,
 	})
 }
 
@@ -626,18 +667,35 @@ func (m *Model) showToast(text string, isErr bool) tea.Cmd {
 
 // Layout geometry helpers (must match View exactly).
 func (m Model) headerRows() int { return 3 } // Row 0 header + Row 1 search + Row 2 filter tabs
-func (m Model) footerRows() int { return 2 } // Line 1 status/toast + Line 2 hints
+
+func (m Model) footerRows() int {
+	if m.height < 11 {
+		return 1
+	}
+	return 2 // Line 1 status/toast + Line 2 clickable action/hint bar
+}
 
 func (m Model) bodyHeight() int {
 	h := m.height - m.headerRows() - m.jobPanelLines() - m.footerRows()
-	if h < 4 {
-		return 4
+	if h < 1 {
+		return 1
 	}
 	return h
 }
 
 func (m Model) isSideSplit() bool {
 	return m.previewOpen && m.width >= sideSplitMinWidth
+}
+
+func (m Model) previewEffectiveOpen() bool {
+	if !m.previewOpen {
+		return false
+	}
+	if m.isSideSplit() {
+		return true
+	}
+	// Top/bottom split needs >= 2 list rows + 1 divider + 3 preview rows.
+	return m.bodyHeight() >= 6
 }
 
 func (m Model) listWidth() int {
@@ -656,19 +714,14 @@ func (m Model) previewWidth() int {
 
 func (m Model) listHeight() int {
 	bh := m.bodyHeight()
-	if !m.previewOpen || m.isSideSplit() {
+	if !m.previewEffectiveOpen() || m.isSideSplit() {
 		return bh
 	}
-	ph := m.previewHeight()
-	lh := bh - ph - 1
-	if lh < 3 {
-		return 3
-	}
-	return lh
+	return maxInt(1, bh-m.previewHeight()-1)
 }
 
 func (m Model) previewHeight() int {
-	if !m.previewOpen {
+	if !m.previewEffectiveOpen() {
 		return 0
 	}
 	bh := m.bodyHeight()
@@ -676,15 +729,26 @@ func (m Model) previewHeight() int {
 		return bh
 	}
 	ph := bh * 36 / 100
-	if ph < 5 {
-		ph = 5
+	if ph < 3 {
+		ph = 3
 	}
-	if ph > bh-4 {
-		ph = maxInt(3, bh-4)
+	maxPH := bh - 3
+	if ph > maxPH {
+		ph = maxPH
+	}
+	if ph < 3 {
+		return 0
 	}
 	return ph
 }
 
 func (m Model) jobPanelTop() int {
 	return m.headerRows() + m.bodyHeight()
+}
+
+func (m Model) footerActionY() int {
+	if m.footerRows() < 2 {
+		return -1
+	}
+	return m.height - 1
 }

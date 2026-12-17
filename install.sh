@@ -94,10 +94,11 @@ detect_env() {
   (or rerun with --fix to launch PowerShell automatically)" ;;
     esac
 
-    # Detect Termux (Linux on Android — uses standard static linux/<arm64|arm|amd64|386> binaries).
+    # Detect Termux on Android. Must use GOOS=android binaries (NOT GOOS=linux)
+    # because Android's app seccomp filter kills Linux faccessat2 (0x1b7) with SIGSYS.
     if [[ -n "${TERMUX_VERSION:-}" || "${PREFIX:-}" == *com.termux* || "$uname_o" == "Android" ]]; then
         ENV_TYPE="termux"
-        OS="linux"
+        OS="android"
         NEED_SUDO=false
         if [[ "$INSTALL_DIR_EXPLICIT" == false ]]; then
             INSTALL_DIR="${PREFIX:-/data/data/com.termux/files/usr}/bin"
@@ -279,7 +280,7 @@ try_prebuilt_install() {
     [[ -f "$tmp_dir/unpack/$TOOL" ]] || return 1
     install_binary "$tmp_dir/unpack/$TOOL"
 
-    if "$INSTALL_DIR/$TOOL" --version >/dev/null 2>&1; then
+    if "$INSTALL_DIR/$TOOL" --version >/dev/null 2>&1 && "$INSTALL_DIR/$TOOL" --list-pms >/dev/null 2>&1; then
         return 0
     fi
     warn "Prebuilt binary ($archive) failed smoke test on this host; trying native Go build..."

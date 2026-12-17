@@ -126,8 +126,9 @@ func SelfUpgrade(ctx context.Context, currentVersion string, out io.Writer) erro
 	}
 
 	targetOS := runtime.GOOS
-	if targetOS == "android" {
-		targetOS = "linux"
+	if os.Getenv("TERMUX_VERSION") != "" || strings.Contains(os.Getenv("PREFIX"), "com.termux") {
+		// Android seccomp kills GOOS=linux faccessat2 (SIGSYS); always use android builds on Termux.
+		targetOS = "android"
 	}
 	assetName := ExpectedAssetName(latest, targetOS, runtime.GOARCH)
 	var assetURL, checksumURL string

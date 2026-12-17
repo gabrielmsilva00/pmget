@@ -16,8 +16,9 @@ import (
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
-		m.width = maxInt(40, msg.Width)
-		m.height = maxInt(12, msg.Height)
+		m.width = maxInt(20, msg.Width)
+		m.height = maxInt(6, msg.Height)
+		m.scrollJobs(0)
 		m.clampCursor()
 		m.rebuildChrome()
 		return m, nil
@@ -203,6 +204,95 @@ func (m *Model) reconcileStates() {
 	}
 }
 
+func (m *Model) toggleSearchFirst() tea.Cmd {
+	m.searchFirst = !m.searchFirst
+	if !m.searchFirst {
+		m.searchFocused = false
+	}
+	m.persistPrefs()
+	m.rebuildChrome()
+	mode := "Shortcut / Nav"
+	if m.searchFirst {
+		mode = "Search-First"
+	}
+	return m.showToast("Input mode: "+mode, false)
+}
+
+func (m *Model) cycleFilterMode(delta int) tea.Cmd {
+	modes := []search.FilterMode{search.FilterAll, search.FilterInstalled, search.FilterUpgradeable, search.FilterPending}
+	cur := 0
+	for i, fm := range modes {
+		if fm == m.filterMode {
+			cur = i
+			break
+		}
+	}
+	next := (cur + delta + len(modes)) % len(modes)
+	return m.setFilterMode(modes[next])
+}
+
+func (m *Model) handleCommonModifierKey(msg tea.KeyMsg) (tea.Cmd, bool) {
+	switch msg.String() {
+	case "f1", "alt+?":
+		m.modalScroll = 0
+		m.modal = modalHelp
+		return nil, true
+	case "ctrl+,", "alt+,", "f10":
+		m.modalScroll = 0
+		m.modal = modalSettings
+		return nil, true
+	case "alt+/":
+		return m.toggleSearchFirst(), true
+	case "ctrl+q", "alt+q":
+		return m.requestQuit(), true
+	case "alt+1":
+		return m.setFilterMode(search.FilterAll), true
+	case "alt+2":
+		return m.setFilterMode(search.FilterInstalled), true
+	case "alt+3":
+		return m.setFilterMode(search.FilterUpgradeable), true
+	case "alt+4":
+		return m.setFilterMode(search.FilterPending), true
+	case "ctrl+v", "alt+v":
+		return m.togglePreview(), true
+	case "ctrl+u", "alt+u":
+		return m.selectAllUpgrades(), true
+	case "alt+m":
+		return m.runMetadataUpdate(), true
+	case "ctrl+r", "alt+r":
+		return m.triggerLoad(true), true
+	case "ctrl+p", "alt+p":
+		return m.openPMSwitchModal(), true
+	case "alt+a":
+		return m.runAutoremove(), true
+	case "ctrl+x", "alt+x":
+		return m.clearPending(), true
+	case "ctrl+y":
+		return m.copySelectedName(), true
+	case "alt+y":
+		return m.copySelectedCommand(), true
+	case "ctrl+e":
+		return m.exportInstalledToClipboard(), true
+	case "ctrl+l":
+		if len(m.jobs) > 0 {
+			m.openLogModal(m.jobs[0])
+		}
+		return nil, true
+	case "ctrl+s":
+		if m.backend.SupportsRemoteSearch() && strings.TrimSpace(m.query) != "" {
+			return m.triggerRemoteSearch(), true
+		}
+		return nil, true
+	case "alt+[":
+		m.scrollPreview(-3)
+		return nil, true
+	case "alt+]":
+		m.scrollPreview(3)
+		return nil, true
+	}
+	return nil, false
+}
+
 func (m *Model) handleKey(msg tea.KeyMsg) tea.Cmd {
 	if msg.Type == tea.KeyCtrlC {
 		return tea.Quit
@@ -213,22 +303,43 @@ func (m *Model) handleKey(msg tea.KeyMsg) tea.Cmd {
 		return m.handleModalKey(msg)
 	}
 
-	// Search-first mode: printable characters ALWAYS filter live without
-	// triggering destructive shortcuts. Control/Alt/navigation keys drive actions.
+	// Modifier shortcuts work consistently in both Search-First and Shortcut/Nav modes.
+	if cmd, handled := m.handleCommonModifierKey(msg); handled {
+		return cmd
+	}
+
+	// Shortcut / Nav mode (when Search-First is turned OFF and search bar is not focused).
+	if !m.searchFirst && !m.searchFocused {
+		return m.handleNavModeKey(msg)
+	}
+
+	// Search-first mode (or active search focus in Nav mode): printable characters
+	// always filter live without triggering destructive shortcuts.
 	switch msg.String() {
 	case "esc":
+		if !m.searchFirst && m.searchFocused {
+			m.searchFocused = false
+			if m.query != "" {
+				m.query = ""
+				return m.rebuildFilterPreserveCursor()
+			}
+			m.rebuildChrome()
+			return nil
+		}
 		if m.query != "" {
 			m.query = ""
 			return m.rebuildFilterPreserveCursor()
 		}
 		return m.requestQuit()
 	case "enter":
+		if !m.searchFirst && m.searchFocused {
+			m.searchFocused = false
+			m.rebuildChrome()
+			return nil
+		}
 		return m.openApplyModal()
 	case "tab":
 		return m.toggleSudo()
-	case "f1", "alt+?":
-		m.modal = modalHelp
-		return nil
 
 	case "up":
 		m.moveCursor(-1)
@@ -267,52 +378,6 @@ func (m *Model) handleKey(msg tea.KeyMsg) tea.Cmd {
 			}
 		}
 		return nil
-
-	case "alt+1":
-		return m.setFilterMode(search.FilterAll)
-	case "alt+2":
-		return m.setFilterMode(search.FilterInstalled)
-	case "alt+3":
-		return m.setFilterMode(search.FilterUpgradeable)
-	case "alt+4":
-		return m.setFilterMode(search.FilterPending)
-
-	case "ctrl+v", "alt+v":
-		return m.togglePreview()
-	case "ctrl+u", "alt+u":
-		return m.selectAllUpgrades()
-	case "alt+m":
-		return m.runMetadataUpdate()
-	case "ctrl+r", "alt+r":
-		return m.triggerLoad(true)
-	case "ctrl+p", "alt+p":
-		return m.openPMSwitchModal()
-	case "alt+a":
-		return m.runAutoremove()
-	case "ctrl+x", "alt+x":
-		return m.clearPending()
-	case "ctrl+y":
-		return m.copySelectedName()
-	case "alt+y":
-		return m.copySelectedCommand()
-	case "ctrl+e":
-		return m.exportInstalledToClipboard()
-	case "ctrl+l":
-		if len(m.jobs) > 0 {
-			m.openLogModal(m.jobs[0])
-		}
-		return nil
-	case "ctrl+s":
-		if m.backend.SupportsRemoteSearch() && strings.TrimSpace(m.query) != "" {
-			return m.triggerRemoteSearch()
-		}
-		return nil
-	case "alt+[":
-		m.scrollPreview(-3)
-		return nil
-	case "alt+]":
-		m.scrollPreview(3)
-		return nil
 	case "ctrl+k":
 		if m.query != "" {
 			m.query = ""
@@ -350,6 +415,95 @@ func (m *Model) handleKey(msg tea.KeyMsg) tea.Cmd {
 	return nil
 }
 
+func (m *Model) handleNavModeKey(msg tea.KeyMsg) tea.Cmd {
+	switch msg.String() {
+	case "/":
+		m.searchFocused = true
+		m.rebuildChrome()
+	case "q":
+		return m.requestQuit()
+	case "esc":
+		if m.query != "" {
+			m.query = ""
+			return m.rebuildFilterPreserveCursor()
+		}
+		return m.requestQuit()
+	case "enter":
+		return m.openApplyModal()
+	case "up", "k":
+		m.moveCursor(-1)
+		return m.schedulePreview()
+	case "down", "j":
+		m.moveCursor(1)
+		return m.schedulePreview()
+	case "pgup":
+		m.moveCursor(-m.listHeight())
+		return m.schedulePreview()
+	case "pgdown", "ctrl+d":
+		m.moveCursor(m.listHeight())
+		return m.schedulePreview()
+	case "home", "g":
+		m.cursor = 0
+		m.clampCursor()
+		return m.schedulePreview()
+	case "end", "G":
+		m.cursor = maxInt(0, len(m.filtered)-1)
+		m.clampCursor()
+		return m.schedulePreview()
+	case " ", "right", "l":
+		if it := m.selectedItem(); it != nil {
+			m.cyclePackageState(it.Pkg.ID, 1)
+			if m.filterMode == search.FilterPending {
+				return m.rebuildFilterPreserveCursor()
+			}
+		}
+	case "left", "h":
+		if it := m.selectedItem(); it != nil {
+			m.cyclePackageState(it.Pkg.ID, -1)
+			if m.filterMode == search.FilterPending {
+				return m.rebuildFilterPreserveCursor()
+			}
+		}
+	case "1":
+		return m.setFilterMode(search.FilterAll)
+	case "2":
+		return m.setFilterMode(search.FilterInstalled)
+	case "3":
+		return m.setFilterMode(search.FilterUpgradeable)
+	case "4":
+		return m.setFilterMode(search.FilterPending)
+	case "u":
+		return m.selectAllUpgrades()
+	case "i", "v":
+		return m.togglePreview()
+	case "m", "p":
+		return m.openPMSwitchModal()
+	case "s", "tab":
+		return m.toggleSudo()
+	case "r":
+		return m.triggerLoad(true)
+	case "M":
+		return m.runMetadataUpdate()
+	case "x":
+		return m.clearPending()
+	case "y":
+		return m.copySelectedName()
+	case "Y":
+		return m.copySelectedCommand()
+	case "L":
+		if len(m.jobs) > 0 {
+			m.openLogModal(m.jobs[0])
+		}
+	case ",":
+		m.modalScroll = 0
+		m.modal = modalSettings
+	case "?":
+		m.modalScroll = 0
+		m.modal = modalHelp
+	}
+	return nil
+}
+
 // isTerminalColorReport detects leaked OSC 10/11/12 color replies (e.g. "11;rgb:2828/2a2a/3636").
 func isTerminalColorReport(s string) bool {
 	return strings.Contains(s, ";rgb:") || strings.Contains(s, ";rgba:")
@@ -367,25 +521,35 @@ func (m *Model) handleModalKey(msg tea.KeyMsg) tea.Cmd {
 			return m.executePending(true)
 		case "a", "A":
 			m.cycleAuthPref()
+		case "up", "k":
+			m.scrollModal(-1)
+		case "down", "j":
+			m.scrollModal(1)
+		case "pgup":
+			m.scrollModal(-6)
+		case "pgdown":
+			m.scrollModal(6)
 		}
 	case modalQuit:
 		switch msg.String() {
 		case "esc", "n", " ":
-			m.modal = modalNone
+			m.closeModal()
 		case "enter", "y", "q":
 			return tea.Quit
 		}
 	case modalPMSwitch:
 		switch msg.String() {
 		case "esc", "q":
-			m.modal = modalNone
+			m.closeModal()
 		case "up", "k":
 			if m.pmSwitchIdx > 0 {
 				m.pmSwitchIdx--
+				m.ensureModalSelectionVisible(m.pmSwitchIdx)
 			}
 		case "down", "j":
 			if m.pmSwitchIdx < len(m.allBackends)-1 {
 				m.pmSwitchIdx++
+				m.ensureModalSelectionVisible(m.pmSwitchIdx)
 			}
 		case "enter":
 			return m.commitPMSwitch()
@@ -393,29 +557,60 @@ func (m *Model) handleModalKey(msg tea.KeyMsg) tea.Cmd {
 	case modalLog:
 		switch msg.String() {
 		case "esc", "q":
-			m.modal = modalNone
+			m.closeModal()
 		case "up", "k":
 			m.scrollLog(-1)
 		case "down", "j":
 			m.scrollLog(1)
 		case "pgup":
-			m.scrollLog(-12)
+			m.scrollLog(-maxInt(3, m.logViewportHeight()-1))
 		case "pgdown":
-			m.scrollLog(12)
+			m.scrollLog(maxInt(3, m.logViewportHeight()-1))
 		case "g", "home":
 			m.logScroll = 0
 		case "G", "end":
-			m.logScroll = maxInt(0, len(m.logLines)-1)
+			m.logScroll = maxInt(0, len(m.logLines)-m.logViewportHeight())
 		case "y", "c":
 			if err := m.copyFn(strings.Join(m.logLines, "\n")); err != nil {
 				return m.showToast("Copy failed: "+err.Error(), true)
 			}
 			return m.showToast("Copied full job log", false)
 		}
+	case modalSettings:
+		switch msg.String() {
+		case "esc", "q", ",":
+			m.closeModal()
+		case "up", "k":
+			if m.settingsIdx > 0 {
+				m.settingsIdx--
+				m.ensureModalSelectionVisible(m.settingsIdx)
+			}
+		case "down", "j":
+			if m.settingsIdx < pmgetSettingsCount-1 {
+				m.settingsIdx++
+				m.ensureModalSelectionVisible(m.settingsIdx)
+			}
+		case "enter", " ", "right", "l":
+			return m.toggleSetting(m.settingsIdx, 1)
+		case "left", "h":
+			return m.toggleSetting(m.settingsIdx, -1)
+		}
 	case modalHelp:
 		switch msg.String() {
 		case "esc", "q", "?", "enter", " ":
 			m.closeModal()
+		case "up", "k":
+			m.scrollModal(-1)
+		case "down", "j":
+			m.scrollModal(1)
+		case "pgup":
+			m.scrollModal(-6)
+		case "pgdown":
+			m.scrollModal(6)
+		case "g", "home":
+			m.modalScroll = 0
+		case "G", "end":
+			m.scrollModal(1000)
 		}
 	}
 	return nil
@@ -423,19 +618,67 @@ func (m *Model) handleModalKey(msg tea.KeyMsg) tea.Cmd {
 
 func (m *Model) handleMouse(msg tea.MouseMsg) tea.Cmd {
 	if m.modal != modalNone {
+		if msg.Action == tea.MouseActionRelease {
+			m.dragKind = dragNone
+		}
 		return m.handleModalMouse(msg)
 	}
 
-	// Track hover highlights across header, search bar, filter bar, list, and jobs panel.
+	// Touch-drag vertical scrolling and horizontal swipe tab cycling.
+	if msg.Action == tea.MouseActionMotion && msg.Button == tea.MouseButtonLeft && m.dragKind != dragNone {
+		dy := m.dragLastY - msg.Y
+		if dy != 0 {
+			m.dragMoved = true
+			m.dragLastY = msg.Y
+			switch m.dragKind {
+			case dragList:
+				m.moveCursor(dy)
+				return m.schedulePreview()
+			case dragPreview:
+				m.scrollPreview(dy)
+			}
+		}
+		if m.dragKind == dragList {
+			if dx := msg.X - m.dragStartX; dx >= 4 || dx <= -4 {
+				m.dragMoved = true
+			}
+		}
+		return nil
+	}
+
+	if msg.Action == tea.MouseActionRelease {
+		if m.dragKind == dragList && m.dragMoved {
+			dx := msg.X - m.dragStartX
+			totalDY := msg.Y - m.dragStartY
+			if totalDY < 0 {
+				totalDY = -totalDY
+			}
+			m.dragKind = dragNone
+			m.dragMoved = false
+			if dx <= -4 && totalDY <= 2 {
+				return m.cycleFilterMode(1)
+			}
+			if dx >= 4 && totalDY <= 2 {
+				return m.cycleFilterMode(-1)
+			}
+			return nil
+		}
+		m.dragKind = dragNone
+		m.dragMoved = false
+	}
+
+	// Track hover highlights across header, search bar, filter bar, preview, list, jobs, and footer.
 	m.hoverHit = -1
 	m.hoverSearch = -1
 	m.hoverSub = -1
+	m.hoverFooter = -1
+	m.hoverPrev = -1
 	m.hoverRow = -1
 	m.hoverJobLine = -1
 
 	if msg.Y == 0 {
 		for i, h := range m.headerHits {
-			if msg.X >= h.StartX && msg.X < h.EndX {
+			if h.StartX >= 0 && msg.X >= h.StartX && msg.X < h.EndX {
 				m.hoverHit = i
 				break
 			}
@@ -448,7 +691,7 @@ func (m *Model) handleMouse(msg tea.MouseMsg) tea.Cmd {
 
 	if msg.Y == 1 {
 		for i, h := range m.searchHits {
-			if msg.X >= h.StartX && msg.X < h.EndX {
+			if h.StartX >= 0 && msg.X >= h.StartX && msg.X < h.EndX {
 				m.hoverSearch = i
 				break
 			}
@@ -461,7 +704,7 @@ func (m *Model) handleMouse(msg tea.MouseMsg) tea.Cmd {
 
 	if msg.Y == 2 {
 		for i, h := range m.subHits {
-			if msg.X >= h.StartX && msg.X < h.EndX {
+			if h.StartX >= 0 && msg.X >= h.StartX && msg.X < h.EndX {
 				m.hoverSub = i
 				break
 			}
@@ -472,12 +715,29 @@ func (m *Model) handleMouse(msg tea.MouseMsg) tea.Cmd {
 		return nil
 	}
 
+	// Clickable footer action/hint bar (bottom row).
+	if footerY := m.footerActionY(); footerY >= 0 && msg.Y == footerY {
+		_, hits := m.computeFooterBar()
+		for i, h := range hits {
+			if msg.X >= h.StartX && msg.X < h.EndX {
+				m.hoverFooter = i
+				break
+			}
+		}
+		if msg.Action == tea.MouseActionPress && msg.Button == tea.MouseButtonLeft && m.hoverFooter >= 0 {
+			return m.activateHit(hits[m.hoverFooter].Kind)
+		}
+		return nil
+	}
+
 	// Jobs panel region.
 	jobTop := m.jobPanelTop()
 	jobLines := m.jobPanelLines()
 	if jobLines > 0 && msg.Y >= jobTop && msg.Y < jobTop+jobLines {
 		line := msg.Y - jobTop
-		if line < m.visibleJobCount() {
+		vis := m.visibleJobCount()
+		off := minInt(m.jobOffset, maxInt(0, len(m.jobs)-vis))
+		if line < vis {
 			m.hoverJobLine = line
 		}
 		switch msg.Button {
@@ -489,21 +749,25 @@ func (m *Model) handleMouse(msg tea.MouseMsg) tea.Cmd {
 			return nil
 		}
 		if msg.Action == tea.MouseActionPress {
-			vis := m.visibleJobCount()
 			if line < vis {
-				idx := m.jobOffset + line
+				idx := off + line
 				if msg.Button == tea.MouseButtonLeft {
+					// Tapping the right-hand [■]/[×] pill stops/dismisses the job (touch equivalent of right-click).
+					if m.width >= 22 && msg.X >= m.jobActionStartX() {
+						return m.killOrDismissJob(idx)
+					}
 					m.openLogModal(m.jobs[idx])
 					return nil
 				}
 				if msg.Button == tea.MouseButtonRight {
 					return m.killOrDismissJob(idx)
 				}
-			} else if line == vis && len(m.jobs) > maxVisibleJobs && msg.Button == tea.MouseButtonLeft {
-				if m.jobOffset+maxVisibleJobs >= len(m.jobs) {
+			} else if line == vis && len(m.jobs) > vis && msg.Button == tea.MouseButtonLeft {
+				step := maxInt(1, vis)
+				if m.jobOffset+step >= len(m.jobs) {
 					m.jobOffset = 0
 				} else {
-					m.scrollJobs(maxVisibleJobs)
+					m.scrollJobs(step)
 				}
 			}
 		}
@@ -512,6 +776,24 @@ func (m *Model) handleMouse(msg tea.MouseMsg) tea.Cmd {
 
 	// Check if mouse is inside preview pane.
 	if m.inPreviewRegion(msg.X, msg.Y) {
+		_, prevY := m.previewOrigin()
+		if msg.Y == prevY {
+			_, prevHits := m.computePreviewHeader(m.previewWidth(), m.previewHeight())
+			for i, h := range prevHits {
+				if msg.X >= h.StartX && msg.X < h.EndX {
+					m.hoverPrev = i
+					break
+				}
+			}
+			if msg.Action == tea.MouseActionPress && msg.Button == tea.MouseButtonLeft && m.hoverPrev >= 0 {
+				return m.activateHit(prevHits[m.hoverPrev].Kind)
+			}
+			return nil
+		}
+		if msg.Action == tea.MouseActionPress && msg.Button == tea.MouseButtonLeft {
+			m.dragKind = dragPreview
+			m.dragLastY = msg.Y
+		}
 		switch msg.Button {
 		case tea.MouseButtonWheelUp:
 			m.scrollPreview(-wheelScrollLines)
@@ -538,6 +820,13 @@ func (m *Model) handleMouse(msg tea.MouseMsg) tea.Cmd {
 		if idx >= 0 && idx < len(m.filtered) {
 			m.hoverRow = idx
 			if msg.Action == tea.MouseActionPress {
+				if msg.Button == tea.MouseButtonLeft {
+					m.dragKind = dragList
+					m.dragStartX = msg.X
+					m.dragStartY = msg.Y
+					m.dragLastY = msg.Y
+					m.dragMoved = false
+				}
 				m.cursor = idx
 				m.clampCursor()
 				it := m.selectedItem()
@@ -552,8 +841,8 @@ func (m *Model) handleMouse(msg tea.MouseMsg) tea.Cmd {
 					if msg.Ctrl {
 						return m.copySelectedName()
 					}
-					// Clicking directly on status badge columns [2..6] toggles immediately.
-					if msg.X >= 2 && msg.X <= 6 {
+					// Tapping gutter or status badge columns [0..6] toggles immediately (thumb-friendly).
+					if msg.X >= 0 && msg.X <= 6 {
 						m.cyclePackageState(it.Pkg.ID, 1)
 						if m.filterMode == search.FilterPending {
 							return m.rebuildFilterPreserveCursor()
@@ -589,7 +878,7 @@ func (m *Model) handleMouse(msg tea.MouseMsg) tea.Cmd {
 }
 
 func (m Model) inPreviewRegion(x, y int) bool {
-	if !m.previewOpen {
+	if !m.previewEffectiveOpen() {
 		return false
 	}
 	bodyTop := m.headerRows()
@@ -614,9 +903,35 @@ func (m *Model) activateHit(kind hitKind) tea.Cmd {
 	case hitInfo:
 		return m.togglePreview()
 	case hitHelp:
+		m.modalScroll = 0
 		m.modal = modalHelp
+	case hitSettings:
+		m.modalScroll = 0
+		m.modal = modalSettings
 	case hitApply:
 		return m.openApplyModal()
+	case hitQuit:
+		return m.requestQuit()
+	case hitPreviewClose:
+		return m.togglePreview()
+	case hitPreviewUp:
+		m.scrollPreview(-maxInt(1, m.previewHeight()-2))
+	case hitPreviewDown:
+		m.scrollPreview(maxInt(1, m.previewHeight()-2))
+	case hitFooterStage:
+		if it := m.selectedItem(); it != nil {
+			m.cyclePackageState(it.Pkg.ID, 1)
+			if m.filterMode == search.FilterPending {
+				return m.rebuildFilterPreserveCursor()
+			}
+			return m.schedulePreview()
+		}
+	case hitFooterCopy:
+		return m.copySelectedName()
+	case hitFooterRefresh:
+		return m.triggerLoad(true)
+	case hitFooterClear:
+		return m.clearPending()
 	case hitFilterAll:
 		return m.setFilterMode(search.FilterAll)
 	case hitFilterInstalled:
@@ -628,7 +943,10 @@ func (m *Model) activateHit(kind hitKind) tea.Cmd {
 	case hitUpgradeAll:
 		return m.selectAllUpgrades()
 	case hitSearchBox:
-		// Search is always active.
+		if !m.searchFirst {
+			m.searchFocused = !m.searchFocused
+			m.rebuildChrome()
+		}
 	case hitClearSearch:
 		m.query = ""
 		return m.rebuildFilterPreserveCursor()
@@ -723,6 +1041,7 @@ func (m *Model) openPMSwitchModal() tea.Cmd {
 			break
 		}
 	}
+	m.modalScroll = 0
 	m.modal = modalPMSwitch
 	return nil
 }
@@ -779,6 +1098,7 @@ func (m *Model) openApplyModal() tea.Cmd {
 	m.confirmRem = rem
 	m.confirmUpgr = upgr
 	m.confirmSpecs = specs
+	m.modalScroll = 0
 	m.modal = modalConfirm
 	return nil
 }
@@ -899,7 +1219,11 @@ func (m *Model) refreshLogLines(j *job) {
 }
 
 func (m Model) logViewportHeight() int {
-	return maxInt(6, m.height-10)
+	chrome := 8
+	if m.height < 16 {
+		chrome = 6
+	}
+	return maxInt(1, m.height-chrome)
 }
 
 func (m *Model) scrollLog(delta int) {
@@ -908,10 +1232,10 @@ func (m *Model) scrollLog(delta int) {
 }
 
 func (m *Model) scrollPreview(delta int) {
-	if !m.previewOpen || len(m.previewLines) == 0 {
+	if !m.previewEffectiveOpen() || len(m.previewLines) == 0 {
 		return
 	}
-	vis := maxInt(1, m.previewHeight()-2)
+	vis := maxInt(1, m.previewHeight()-1)
 	maxOff := maxInt(0, len(m.previewLines)-vis)
 	m.previewScroll = minInt(maxOff, maxInt(0, m.previewScroll+delta))
 }

@@ -12,16 +12,17 @@ import (
 // Prefs are the user preferences persisted between pmget sessions.
 // Command-line flags and PMGET_PM always override them for the current run.
 type Prefs struct {
-	PM     string `json:"pm"`     // last selected package manager ("" = auto-detect)
-	Sudo   bool   `json:"sudo"`   // privilege elevation toggle
-	Info   bool   `json:"info"`   // info preview pane open
-	Filter string `json:"filter"` // all | installed | upgradeable
-	Auth   string `json:"auth"`   // auto | pkexec | sudo
+	PM          string `json:"pm"`           // last selected package manager ("" = auto-detect)
+	Sudo        bool   `json:"sudo"`         // privilege elevation toggle
+	Info        bool   `json:"info"`         // info preview pane open
+	Filter      string `json:"filter"`       // all | installed | upgradeable
+	Auth        string `json:"auth"`         // auto | pkexec | sudo
+	SearchFirst bool   `json:"search_first"` // default true: type anywhere to filter live
 }
 
 // Default returns the preferences used when no config file exists yet.
 func Default() Prefs {
-	return Prefs{Info: true, Filter: "all", Auth: "auto"}
+	return Prefs{Info: true, Filter: "all", Auth: "auto", SearchFirst: true}
 }
 
 // Path returns the config file location: $PMGET_CONFIG_DIR, else the OS user config dir.

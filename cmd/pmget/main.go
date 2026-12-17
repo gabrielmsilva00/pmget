@@ -22,7 +22,7 @@ import (
 	"github.com/gabrielmsilva00/pmget/internal/upgrade"
 )
 
-var version = "2.2.0"
+var version = "2.2.1"
 
 type cliConfig struct {
 	CLIMode     bool
@@ -33,11 +33,13 @@ type cliConfig struct {
 	Autoremove  bool
 	Export      bool
 	ImportFile  string
-	ListPMs     bool
-	SelfUpgrade bool
-	NoMouse     bool
-	ShowHelp    bool
-	ShowVersion bool
+	ListPMs        bool
+	SelfUpgrade    bool
+	NoMouse        bool
+	SearchFirst    bool
+	SearchFirstSet bool
+	ShowHelp       bool
+	ShowVersion    bool
 
 	RequestedPM string
 	InfoPkg     string
@@ -87,6 +89,12 @@ func parseArgs(argv []string, envPM string) (cliConfig, error) {
 			cfg.SelfUpgrade = true
 		case "--no-mouse":
 			cfg.NoMouse = true
+		case "--search-first":
+			cfg.SearchFirst = true
+			cfg.SearchFirstSet = true
+		case "--nav-mode", "--no-search-first":
+			cfg.SearchFirst = false
+			cfg.SearchFirstSet = true
 		case "-v", "--version":
 			cfg.ShowVersion = true
 		case "-h", "--help":
@@ -239,6 +247,8 @@ Options:
   --export                    Print installed package IDs (one per line)
   --import FILE               Install packages listed in FILE (one per line)
   --no-mouse                  Disable terminal mouse reporting (mobile/SSH fallback)
+  --search-first              Default to Search-First typing mode (default)
+  --nav-mode                  Start in Shortcut/Nav mode (press / to search)
   --self-upgrade              Download and install latest GitHub Release binary
   -v, --version               Show version
   -h, --help                  Show this help
@@ -527,6 +537,10 @@ func buildTUIOptions(cfg cliConfig, prefs config.Prefs, cfgPath string, backend 
 			return config.Save(cfgPath, p)
 		}
 	}
+	sf := prefs.SearchFirst
+	if cfg.SearchFirstSet {
+		sf = cfg.SearchFirst
+	}
 	return tui.Options{
 		Version:       version,
 		OSLabel:       pm.OSLabel(),
@@ -537,6 +551,7 @@ func buildTUIOptions(cfg cliConfig, prefs config.Prefs, cfgPath string, backend 
 		InitialFilter: initialFilter,
 		InitialSudo:   cfg.UseSudo || prefs.Sudo,
 		InitialAuth:   initialAuth,
+		SearchFirst:   &sf,
 		PreviewClosed: !prefs.Info,
 		SavedPM:       prefs.PM,
 		ForceRefresh:  cfg.Refresh,

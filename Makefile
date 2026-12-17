@@ -1,4 +1,4 @@
-VERSION ?= 2.2.0
+VERSION ?= 2.2.1
 LDFLAGS := -s -w -X main.version=$(VERSION)
 PREFIX  ?= $(HOME)/.local/bin
 
@@ -28,6 +28,7 @@ cross:
 	CGO_ENABLED=0 GOOS=linux   GOARCH=arm   GOARM=7  go build -trimpath -ldflags "$(LDFLAGS)" -o dist/pmget_linux_arm ./cmd/pmget
 	CGO_ENABLED=0 GOOS=linux   GOARCH=386            go build -trimpath -ldflags "$(LDFLAGS)" -o dist/pmget_linux_386 ./cmd/pmget
 	CGO_ENABLED=0 GOOS=linux   GOARCH=riscv64        go build -trimpath -ldflags "$(LDFLAGS)" -o dist/pmget_linux_riscv64 ./cmd/pmget
+	CGO_ENABLED=0 GOOS=android GOARCH=arm64          go build -trimpath -ldflags "$(LDFLAGS)" -o dist/pmget_android_arm64 ./cmd/pmget
 	CGO_ENABLED=0 GOOS=darwin  GOARCH=amd64          go build -trimpath -ldflags "$(LDFLAGS)" -o dist/pmget_darwin_amd64 ./cmd/pmget
 	CGO_ENABLED=0 GOOS=darwin  GOARCH=arm64          go build -trimpath -ldflags "$(LDFLAGS)" -o dist/pmget_darwin_arm64 ./cmd/pmget
 	CGO_ENABLED=0 GOOS=windows GOARCH=amd64          go build -trimpath -ldflags "$(LDFLAGS)" -o dist/pmget_windows_amd64.exe ./cmd/pmget

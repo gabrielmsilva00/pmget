@@ -56,7 +56,7 @@ pmget --self-upgrade
 
 ## Highlights in v2
 
-- **Single Native Go Binary (15 Targets)**: Instant startup, zero `fzf`/Bash/Git Bash dependencies, prebuilt static binaries for Linux (`amd64`/`arm64`/`arm`/`386`/`riscv64` — including Termux on ARM/x86), macOS (`amd64`/`arm64`), Windows (`amd64`/`arm64`/`386`), FreeBSD, OpenBSD, and NetBSD — plus automatic native source fallback in `install.sh`.
+- **Single Native Go Binary (16 Targets)**: Instant startup, zero `fzf`/Bash/Git Bash dependencies, prebuilt static binaries for Linux (`amd64`/`arm64`/`arm`/`386`/`riscv64`), Android/Termux (`android/arm64`, required by Android seccomp), macOS (`amd64`/`arm64`), Windows (`amd64`/`arm64`/`386`), FreeBSD, OpenBSD, and NetBSD — plus automatic native source fallback in `install.sh`.
 - **Search-First, Full Mouse & Mobile-Ready TUI**: Always ready to type and filter live without accidental single-key triggers — dedicated search bar, responsive header/tabs/footer for narrow Termux/mobile screens, hover highlights, clickable pills (`All`/`Installed`/`Upgrades`/`Pending`, `↑All`, `Sudo`, `Update`, `Info`, `Apply`, `?`), badge click & double-click staging, right-click copy, wheel scrolling, and clickable modals.
 - **Multi-PM Switcher**: Detects every supported package manager installed on your machine and lets you switch live inside the TUI (`Ctrl+P` or click `[▾ pm]`) while preserving pending selections per manager.
 - **Responsive Split Preview**: Side-by-side metadata pane on wide terminals (`>= 112` cols), top/bottom split on narrower screens, async debounced loading with per-session caching.
@@ -128,7 +128,7 @@ pmget --self-upgrade
 ```bash
 go vet ./...
 go test -race ./...
-make cross    # Cross-compile all 15 static targets (Linux, macOS, Windows, BSD)
+make cross    # Cross-compile all 16 static targets (Linux, Android/Termux, macOS, Windows, BSD)
 make install  # Build and install to ~/.local/bin/pmget
 ```
 

@@ -3,11 +3,13 @@ package tui
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/gabrielmsilva00/pmget/internal/config"
 	"github.com/gabrielmsilva00/pmget/internal/pm"
 	"github.com/gabrielmsilva00/pmget/internal/search"
@@ -458,11 +460,12 @@ func TestPersistentPreferences(t *testing.T) {
 	}
 	last := saved[len(saved)-1]
 	want := config.Prefs{
-		PM:     "flatpak",
-		Sudo:   true, // sudoPref preserved even while on non-sudo flatpak
-		Info:   true,
-		Filter: "upgradeable",
-		Auth:   "pkexec",
+		PM:          "flatpak",
+		Sudo:        true, // sudoPref preserved even while on non-sudo flatpak
+		Info:        true,
+		Filter:      "upgradeable",
+		Auth:        "pkexec",
+		SearchFirst: true,
 	}
 	if last != want {
 		t.Fatalf("last saved prefs = %+v, want %+v", last, want)
@@ -490,5 +493,237 @@ func TestSearchFirstIgnoresLeakedTerminalColorReport(t *testing.T) {
 	m = u.(Model)
 	if m.query != "java" {
 		t.Fatalf("expected normal typing to populate query, got %q", m.query)
+	}
+}
+
+func TestMultiViewportMatrixZeroOverflow(t *testing.T) {
+	m, _, _, _ := makeTestModel()
+	m.sudoOn = true
+	m.cyclePackageState("curl", 1)
+	m.cyclePackageState("ripgrep", 1)
+	m.previewOpen = true
+	var pLines []string
+	for i := 0; i < 30; i++ {
+		pLines = append(pLines, fmt.Sprintf("Field%02d: package metadata line %d with long value", i+1, i+1))
+	}
+	m.previewLines = pLines
+	m.previewPkg = "curl"
+	m.jobs = []*job{
+		{id: 1, label: "Install ripgrep", pmName: "apt", done: true, exitCode: 0, last: "Setting up ripgrep..."},
+		{id: 2, label: "Upgrade curl", pmName: "apt", done: false, started: time.Now(), last: "Unpacking curl..."},
+	}
+	m.logJobID = 1
+	m.logLines = pLines
+
+	viewports := [][2]int{
+		{32, 10}, {36, 14}, {40, 20}, {48, 26},
+		{60, 18}, {72, 20}, {80, 24}, {100, 30}, {120, 36}, {180, 45},
+	}
+
+	assertExactFrame := func(label string, model Model, w, h int) {
+		t.Helper()
+		lines := strings.Split(ansi.Strip(model.View()), "\n")
+		if len(lines) != h {
+			t.Fatalf("%s at %dx%d: got %d lines, want %d", label, w, h, len(lines), h)
+		}
+		for i, l := range lines {
+			if lw := ansi.StringWidth(l); lw != w {
+				t.Fatalf("%s at %dx%d: line %d width %d != %d: %q", label, w, h, i, lw, w, l)
+			}
+		}
+	}
+
+	for _, vp := range viewports {
+		w, h := vp[0], vp[1]
+		u, _ := m.Update(tea.WindowSizeMsg{Width: w, Height: h})
+		m = u.(Model)
+
+		// Main view with preview open & active long search query
+		m.modal = modalNone
+		m.query = "super_long_search_query_for_narrow_phone_screen"
+		m.rebuildChrome()
+		assertExactFrame("main+query+preview", m, w, h)
+		m.query = ""
+		m.rebuildChrome()
+		assertExactFrame("main+preview", m, w, h)
+
+		// Prepare confirm specs and validate EVERY modal stays strictly inside (w, h).
+		m.openApplyModal()
+		m.closeModal()
+		for _, mk := range []modalKind{modalConfirm, modalQuit, modalPMSwitch, modalLog, modalHelp, modalSettings} {
+			m.modal = mk
+			m.modalScroll = 0
+			m.logScroll = 0
+			spec := m.computeModalSpec()
+			if spec.boxW > w || spec.boxH > h || spec.boxY+spec.boxH > h {
+				t.Fatalf("modal %d at %dx%d overflowed: box=%dx%d at (%d,%d)", mk, w, h, spec.boxW, spec.boxH, spec.boxX, spec.boxY)
+			}
+			for bi, btn := range spec.buttons {
+				if btn.startX < 0 || btn.endX > w || spec.buttonsY+btn.row >= h {
+					t.Fatalf("modal %d btn %d out of bounds at %dx%d: x=[%d,%d) y=%d", mk, bi, w, h, btn.startX, btn.endX, spec.buttonsY+btn.row)
+				}
+			}
+			assertExactFrame(fmt.Sprintf("modal-%d", mk), m, w, h)
+		}
+		m.modal = modalNone
+	}
+}
+
+func TestMobileTouchControlsAndDragScroll(t *testing.T) {
+	m, _, _, copied := makeTestModel()
+	u, _ := m.Update(tea.WindowSizeMsg{Width: 40, Height: 20})
+	m = u.(Model)
+
+	findHit := func(hits []uiHit, kind hitKind) uiHit {
+		for _, h := range hits {
+			if h.Kind == kind && h.StartX >= 0 {
+				return h
+			}
+		}
+		t.Fatalf("hit kind %d not found in %+v", kind, hits)
+		return uiHit{}
+	}
+
+	// 1. Tap footer [Stage] pill stages selected package (curl -> Upgrade) in 1 tap.
+	_, fHits := m.computeFooterBar()
+	stageHit := findHit(fHits, hitFooterStage)
+	u, _ = m.Update(tea.MouseMsg{X: stageHit.StartX, Y: m.footerActionY(), Button: tea.MouseButtonLeft, Action: tea.MouseActionPress})
+	m = u.(Model)
+	if m.states()["curl"] != search.StateUpgrade {
+		t.Fatalf("tapping footer [Stage] should stage curl, got %v", m.states()["curl"])
+	}
+
+	// 2. Tap footer [Apply] opens confirm modal on narrow screen; buttons stay inside box.
+	_, fHits = m.computeFooterBar()
+	applyHit := findHit(fHits, hitApply)
+	u, _ = m.Update(tea.MouseMsg{X: applyHit.StartX, Y: m.footerActionY(), Button: tea.MouseButtonLeft, Action: tea.MouseActionPress})
+	m = u.(Model)
+	if m.modal != modalConfirm {
+		t.Fatalf("tapping footer [Apply] should open modalConfirm, got %v", m.modal)
+	}
+	// Tap [×] on modal title closes modal.
+	spec := m.computeModalSpec()
+	closeBtn := spec.titleHits[len(spec.titleHits)-1]
+	u, _ = m.Update(tea.MouseMsg{X: closeBtn.startX, Y: spec.titleY, Button: tea.MouseButtonLeft, Action: tea.MouseActionPress})
+	m = u.(Model)
+	if m.modal != modalNone {
+		t.Fatalf("tapping modal [×] should close modal, got %v", m.modal)
+	}
+
+	// 3. Preview touch controls: [▼] scrolls preview, [×] closes preview.
+	m.previewOpen = true
+	m.previewLines = make([]string, 30)
+	for i := range m.previewLines {
+		m.previewLines[i] = fmt.Sprintf("Line %d", i+1)
+	}
+	_, prevY := m.previewOrigin()
+	_, pHits := m.computePreviewHeader(m.previewWidth(), m.previewHeight())
+	pDown := findHit(pHits, hitPreviewDown)
+	u, _ = m.Update(tea.MouseMsg{X: pDown.StartX, Y: prevY, Button: tea.MouseButtonLeft, Action: tea.MouseActionPress})
+	m = u.(Model)
+	if m.previewScroll == 0 {
+		t.Fatal("tapping preview [▼] should scroll preview down")
+	}
+	pClose := findHit(pHits, hitPreviewClose)
+	u, _ = m.Update(tea.MouseMsg{X: pClose.StartX, Y: prevY, Button: tea.MouseButtonLeft, Action: tea.MouseActionPress})
+	m = u.(Model)
+	if m.previewOpen {
+		t.Fatal("tapping preview [×] should close preview")
+	}
+
+	// 4. Touch-drag vertical scroll inside list moves cursor.
+	m.cursor = 0
+	u, _ = m.Update(tea.MouseMsg{X: 12, Y: m.headerRows() + 2, Button: tea.MouseButtonLeft, Action: tea.MouseActionPress})
+	m = u.(Model)
+	u, _ = m.Update(tea.MouseMsg{X: 12, Y: m.headerRows(), Button: tea.MouseButtonLeft, Action: tea.MouseActionMotion})
+	m = u.(Model)
+	u, _ = m.Update(tea.MouseMsg{X: 12, Y: m.headerRows(), Button: tea.MouseButtonLeft, Action: tea.MouseActionRelease})
+	m = u.(Model)
+	if m.cursor == 0 {
+		t.Fatal("touch-drag upward on list should scroll selection downward")
+	}
+
+	// 5. Job row [×] action pill dismisses finished job without right-click.
+	m.jobs = []*job{{id: 1, label: "Install ripgrep", pmName: "apt", done: true, exitCode: 0}}
+	u, _ = m.Update(tea.MouseMsg{X: m.jobActionStartX() + 1, Y: m.jobPanelTop(), Button: tea.MouseButtonLeft, Action: tea.MouseActionPress})
+	m = u.(Model)
+	if len(m.jobs) != 0 {
+		t.Fatalf("tapping job [×] pill should dismiss job, got %d", len(m.jobs))
+	}
+
+	// 6. Tap header [×] quit button opens quit-guard modal because curl is staged.
+	quitHit := findHit(m.headerHits, hitQuit)
+	u, _ = m.Update(tea.MouseMsg{X: quitHit.StartX, Y: 0, Button: tea.MouseButtonLeft, Action: tea.MouseActionPress})
+	m = u.(Model)
+	if m.modal != modalQuit {
+		t.Fatalf("tapping header [×] with pending changes should open modalQuit, got %v", m.modal)
+	}
+	_ = copied
+}
+
+func TestInputModesSettingsModalAndSwipeTabs(t *testing.T) {
+	m, _, _, _ := makeTestModel()
+	if !m.searchFirst {
+		t.Fatal("expected pmget SearchFirst=true by default")
+	}
+
+	// Open Settings modal via F10 and toggle row 0 (Search-First Mode) OFF.
+	u, _ := m.Update(tea.KeyMsg{Type: tea.KeyF10})
+	m = u.(Model)
+	if m.modal != modalSettings {
+		t.Fatalf("expected modalSettings, got %v", m.modal)
+	}
+	spec := m.computeModalSpec()
+	u, _ = m.Update(tea.MouseMsg{X: spec.boxX + 6, Y: spec.contentY, Button: tea.MouseButtonLeft, Action: tea.MouseActionPress})
+	m = u.(Model)
+	if m.searchFirst {
+		t.Fatal("clicking Search-First row in Settings should switch to Shortcut/Nav mode")
+	}
+	m.closeModal()
+
+	// In Nav mode: j moves down, 2 switches to Installed tab, '/' focuses search, typing filters, Esc clears.
+	m.cursor = 0
+	u, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("j")})
+	m = u.(Model)
+	if m.cursor != 1 {
+		t.Fatalf("expected 'j' in Nav mode to move cursor to 1, got %d", m.cursor)
+	}
+	u, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("2")})
+	m = u.(Model)
+	if m.filterMode != search.FilterInstalled {
+		t.Fatalf("expected '2' in Nav mode to select Installed tab, got %v", m.filterMode)
+	}
+	u, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("/")})
+	m = u.(Model)
+	if !m.searchFocused {
+		t.Fatal("pressing '/' in Nav mode should focus search")
+	}
+	u, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("git")})
+	m = u.(Model)
+	if m.query != "git" {
+		t.Fatalf("expected typing after '/' to populate query, got %q", m.query)
+	}
+	u, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	m = u.(Model)
+	if m.query != "" || m.searchFocused {
+		t.Fatalf("Esc should clear query and unfocus search in Nav mode: q=%q focused=%v", m.query, m.searchFocused)
+	}
+
+	// Alt+/ toggles back to Search-First mode.
+	u, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("/"), Alt: true})
+	m = u.(Model)
+	if !m.searchFirst {
+		t.Fatal("Alt+/ should toggle back to Search-First mode")
+	}
+
+	// Horizontal swipe left on list cycles filter tabs (Installed -> Upgradeable).
+	u, _ = m.Update(tea.MouseMsg{X: 25, Y: m.headerRows() + 1, Button: tea.MouseButtonLeft, Action: tea.MouseActionPress})
+	m = u.(Model)
+	u, _ = m.Update(tea.MouseMsg{X: 15, Y: m.headerRows() + 1, Button: tea.MouseButtonLeft, Action: tea.MouseActionMotion})
+	m = u.(Model)
+	u, _ = m.Update(tea.MouseMsg{X: 15, Y: m.headerRows() + 1, Button: tea.MouseButtonLeft, Action: tea.MouseActionRelease})
+	m = u.(Model)
+	if m.filterMode != search.FilterUpgradeable {
+		t.Fatalf("swipe left should advance filter tab to Upgradeable, got %v", m.filterMode)
 	}
 }
